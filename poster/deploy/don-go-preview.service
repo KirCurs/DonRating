@@ -1,0 +1,18 @@
+[Unit]
+Description=Don Go preview stack
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/donrating/poster
+ExecStart=/usr/bin/docker compose --env-file deployment.env -f compose.preview.yaml up -d --wait --wait-timeout 120
+ExecStop=/usr/bin/docker compose --env-file deployment.env -f compose.preview.yaml stop
+TimeoutStartSec=300
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

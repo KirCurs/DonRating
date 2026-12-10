@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Дон · Управление слайдами</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+  <script src="/admin/assets/admin.js" defer></script>
+  <script src="/admin/assets/tablets.js" defer></script>
+</head>
+<body>
+  <main id="login-screen" class="login-screen" hidden>
+    <form id="login-form" class="login-card">
+      <input type="hidden" name="username" value="admin" autocomplete="username">
+      <span class="wordmark">ДОН<span>САНАТОРИЙ</span></span>
+      <h1>Управление<br>слайдами</h1>
+      <label>Пароль администратора<input id="password" name="password" type="password" autocomplete="current-password" required autofocus></label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button class="primary" type="submit">Войти <span aria-hidden="true">→</span></button>
+    </form>
+  </main>
+
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar">
+      <a class="wordmark" href="/admin">ДОН<span>САНАТОРИЙ</span></a>
+      <nav aria-label="Разделы">
+        <button id="nav-slideshows" class="nav-button active" aria-current="page"><span aria-hidden="true">▤</span> Подборки</button>
+        <button id="nav-pages" class="nav-button"><span aria-hidden="true">▦</span> Страницы</button>
+        <button id="nav-tablets" class="nav-button"><span aria-hidden="true">▣</span> Планшеты</button>
+      </nav>
+      <div class="sidebar-bottom"><span>DonPoster</span><button id="logout" class="logout">Выйти ↗</button></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><span>Материалы для экранов</span><span class="environment">Локальная версия</span></header>
+      <section class="content">
+        <div class="heading-row"><div><h1 id="section-title">Подборки</h1><p id="section-description">Страницы, порядок и настройки показа</p></div><button id="create" class="primary">+ Новая подборка</button></div>
+        <div class="list-toolbar"><span id="record-count"></span><label class="search"><span class="sr-only">Поиск по названию</span><input id="search" type="search" placeholder="Найти по названию"></label></div>
+        <p id="load-error" class="error" role="alert" hidden></p>
+        <div id="list" class="slideshow-list" aria-live="polite"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="slideshow-dialog" class="slideshow-dialog" aria-labelledby="slideshow-title">
+    <form id="slideshow-form">
+      <header class="dialog-header"><h2 id="slideshow-title">Новая подборка</h2><button type="button" class="icon-button close-dialog" aria-label="Закрыть">×</button></header>
+      <div class="dialog-body">
+        <div class="two-fields"><label>Название<input id="slideshow-name" maxlength="200" required></label><label>Адрес подборки<input id="slideshow-slug" placeholder="Создастся автоматически" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}" maxlength="100"></label></div>
+        <div class="three-fields"><label>Эффект перехода<select id="slideshow-transition"><option value="fade">Плавное затухание</option><option value="slide">Сдвиг</option><option value="zoom">Приближение</option><option value="flip">Переворот</option><option value="none">Без эффекта</option></select></label><label>Показ страницы, сек.<input id="slideshow-duration" type="number" min="1" max="3600" step="0.1" value="10" required></label><label>Переход, сек.<input id="slideshow-transition-duration" type="number" min="0" max="10" step="0.1" value="1" required></label></div>
+        <div class="selection-heading"><h3>Порядок страниц</h3><span id="selected-count"></span></div>
+        <div class="add-page-row"><label>Добавить страницу из библиотеки<select id="available-pages"></select></label><button id="add-page" type="button" class="secondary">Добавить</button></div>
+        <p class="subtle">Одну страницу можно добавить в несколько подборок.</p>
+        <div id="selected-pages" class="selected-pages" tabindex="0" role="region" aria-label="Выбранные страницы"></div>
+        <p id="slideshow-error" class="error" role="alert"></p>
+      </div>
+      <footer class="dialog-footer"><button type="button" class="secondary close-dialog">Отмена</button><button class="primary" type="submit">Сохранить подборку</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="page-dialog" class="page-dialog" aria-labelledby="page-title">
+    <form id="page-form">
+      <header class="dialog-header"><div><h2 id="page-title">Новая страница</h2><span class="subtle">Предпросмотр и содержание</span></div><button type="button" class="icon-button close-dialog" aria-label="Закрыть">×</button></header>
+      <div class="editor-layout">
+        <div class="editor-fields">
+          <label>Название<input id="page-name" maxlength="200" required></label>
+          <label>Заголовок<input id="page-heading" maxlength="500"></label>
+          <h3>Фон страницы</h3>
+          <label>Тип фона<select id="page-background-type"><option value="color">Цвет</option><option value="image">Изображение</option><option value="video">Видео</option></select></label>
+          <label id="color-label">Цвет<input id="page-color" type="color" value="#e7e8df"></label>
+          <label id="background-url-label" hidden>Адрес материала<input id="page-background-url" type="text" placeholder="https://… или /uploads/…"></label>
+          <button id="upload-background" class="secondary" type="button">Загрузить фон</button>
+          <h3>Элементы</h3>
+          <div class="element-tools"><button id="add-text" class="secondary" type="button">+ Текст</button><button id="add-image" class="secondary" type="button">+ Фото / видео</button></div>
+          <div id="elements-list" class="elements-list"></div>
+          <fieldset id="element-fields" hidden>
+            <legend id="element-title">Элемент</legend>
+            <label id="element-text-label">Текст<textarea id="element-text" rows="3" maxlength="20000"></textarea></label>
+            <div id="element-type-fields" class="two-fields"><label>Размер текста<input id="element-font-size" type="number" min="1" max="300" value="32"></label><label>Цвет текста<input id="element-color" type="color" value="#ffffff"></label></div>
+            <label id="element-url-label">Адрес материала<input id="element-url"></label>
+            <div class="two-fields"><label>X, %<input id="element-x" type="number" min="0" max="100" step="0.1"></label><label>Y, %<input id="element-y" type="number" min="0" max="100" step="0.1"></label><label>Ширина, %<input id="element-width" type="number" min="0.1" max="100" step="0.1"></label><label>Высота, %<input id="element-height" type="number" min="0.1" max="100" step="0.1"></label></div>
+            <button id="element-as-background" class="secondary" type="button">На весь слайд</button>
+            <p id="element-layout-note" class="subtle">Материал станет фоном и заполнит слайд. При другом соотношении сторон края кадра могут обрезаться.</p>
+            <button id="remove-element" class="text-danger" type="button">Удалить элемент</button>
+          </fieldset>
+        </div>
+        <div class="preview-area"><span class="preview-label">Предпросмотр · 16:9</span><div id="canvas" class="canvas"></div><p class="preview-note">Выберите элемент на макете, чтобы изменить его положение и размер.</p><p id="page-error" class="error" role="alert"></p></div>
+      </div>
+      <footer class="dialog-footer"><span id="page-save-status" class="subtle"></span><button type="button" class="secondary close-dialog">Отмена</button><button class="primary" type="submit">Сохранить страницу</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog"><h2 id="confirm-title">Удалить запись?</h2><p id="confirm-message"></p><div class="confirm-buttons"><button class="secondary" value="cancel">Отмена</button><button class="danger" value="confirm">Удалить</button></div></form>
+  </dialog>
+  <input id="upload-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden>
+  <div id="notification" class="notification" role="status" hidden></div>
+</body>
+</html>

@@ -15,6 +15,7 @@ func NewRouterWithOptions(store RatingScore, options Options) *http.ServeMux {
 	}
 	handler := Handler{store: store, runtime: &runtimeState{options: options, seen: make(map[string]time.Time)}}
 	handler.registry, _ = store.(DeviceRegistry)
+	handler.playback, _ = store.(devicePlaybackStore)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", Health)
 	mux.HandleFunc("GET /version", Version)
@@ -28,6 +29,8 @@ func NewRouterWithOptions(store RatingScore, options Options) *http.ServeMux {
 		writeJSON(w, 200, map[string]bool{"ready": true})
 	})
 	mux.HandleFunc("POST /api/admin/devices", handler.admin(handler.RegisterDevice))
+	mux.HandleFunc("GET /api/admin/slideshows", handler.admin(handler.SlideshowCatalog))
+	mux.HandleFunc("PUT /api/admin/devices/{device_id}/slideshow", handler.admin(handler.SetDeviceSlideshow))
 	mux.HandleFunc("POST /rating", handler.admin(handler.SubmitRating))
 	mux.HandleFunc("GET /rating/{request_id}", handler.admin(handler.GetRating))
 	mux.HandleFunc("POST /request", handler.admin(handler.CreateRatingRequest))

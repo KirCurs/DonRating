@@ -1,5 +1,34 @@
 # RatingDon
 
+This repository contains two independently built Go services:
+
+- **RatingDon** (repository root): tablet enrollment, feedback requests and ratings.
+- **[DonPoster](poster/README.md)** (`poster/`): slideshow administration, media uploads and browser playback.
+
+Each service owns its Go module, migrations and PostgreSQL database. They
+communicate over HTTP. One repository keeps integration changes reviewable
+together without sharing database tables or Go internals.
+
+To run both services from a fresh checkout:
+
+```sh
+cd poster
+sh scripts/generate-env.sh
+docker compose --env-file deployment.env -f compose.preview.yaml up --build -d --wait
+```
+
+Open DonPoster at `http://127.0.0.1:8093/admin` and RatingDon at
+`http://127.0.0.1:8094/admin`. Credentials are generated in the private
+`poster/deployment.env`; keep this file for future restarts. An empty deployment
+has no slideshows: create one and assign it to an enrolled tablet.
+See the deployment guide in [English](poster/docs/operations.en.md) or
+[Russian](poster/docs/operations.ru.md) for network access and backups.
+The root `compose.yaml` continues to run RatingDon alone.
+
+Media, credentials, database snapshots and local runtime data are excluded
+from version control. Playback currently uses HTTP unicast; there is no
+multicast receiver or managed offline media cache.
+
 ## What it solves
 
 RatingDon collects guest feedback at the reception desk of Don Resort.
@@ -10,7 +39,8 @@ or when the request expires.
 
 The server generates request IDs, stores ratings in PostgreSQL, and prevents
 duplicate submissions. Receptionists can see tablet connectivity, request
-status, and the latest response.
+status, and the latest response. A receptionist can assign a different DonPoster
+slideshow to each tablet from its device card; assignments persist in PostgreSQL.
 
 Built with Go, `net/http`, and pgx/v5. The HTML/CSS/JavaScript interface is
 embedded in the binary; no separate frontend server is required.
@@ -58,6 +88,16 @@ Screen setup is covered in the [UI guide](docs/ui.en.md). Add further tablets
 by name in the receptionist interface and open each generated link on its device.
 Registration is persistent; no configuration edit or restart is needed.
 
+## Deployed preview
+
+The preview is accessible from the internal network.
+
+- [DonPoster slideshow administration](http://127.0.0.1:8093/admin)
+- [RatingDon receptionist administration](http://127.0.0.1:8094/admin)
+
+DonPoster uses `POSTER_ADMIN_PASSWORD` and RatingDon uses `RATING_ADMIN_TOKEN`
+from the preview deployment's private `deployment.env` file.
+
 ## Configuration
 
 Set environment variables before starting the application.
@@ -78,7 +118,7 @@ The Go application does not load `.env` files automatically.
 Network binding requires a distinct receptionist token and a token for each
 tablet, all at least 24 characters long. Compose requires these tokens and
 publishes the application only on `127.0.0.1:8080`. Physical tablets require
-network access and HTTPS.
+network access to the published address.
 
 See [Operations](docs/operations.en.md) for player integration, device configuration,
 migrations, and troubleshooting.

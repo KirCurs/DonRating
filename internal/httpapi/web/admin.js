@@ -24,6 +24,11 @@
   let stopped = false;
   let lastConnected = null;
   let enrolling = false;
+  let choices = [];
+  let catalogLoaded = false;
+  let catalogLoading = false;
+  let catalogUpdated = 0;
+  let catalogError = '';
 
   function connection(message, good = false) {
     $('admin-connection').textContent = message;
@@ -61,9 +66,20 @@
     const link = document.createElement('a'); link.className = 'text-button device-link';
     link.href = '/tablet?device_id=' + encodeURIComponent(device.id); link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.textContent = 'Открыть экран планшета ↗';
-    article.append(top, details, request, button, link);
+    const playback = document.createElement('div'); playback.className = 'device-playback';
+    const label = document.createElement('label'); label.className = 'field-label'; label.textContent = 'Что показывать на планшете';
+    const select = document.createElement('select'); label.append(select);
+    const apply = document.createElement('button'); apply.className = 'button button-secondary'; apply.type = 'button'; apply.textContent = 'Применить';
+    const note = document.createElement('p'); note.className = 'playback-note'; note.setAttribute('role', 'status');
+    playback.append(label, apply, note);
+    article.append(top, details, playback, request, button, link);
     $('device-list').append(article);
-    const card = { article, title, badge, details, requestTitle, requestNote, button, link };
+    const card = { article, title, badge, details, requestTitle, requestNote, button, link, playback, select, apply, note, dirty: false, saving: false, choiceSignature: '', message: '' };
+    select.addEventListener('change', () => {
+      card.dirty = select.value !== (snapshot?.devices?.find((item) => item.id === device.id)?.slideshow_slug || '');
+      card.message = ''; render();
+    });
+    apply.addEventListener('click', () => assignSlideshow(device.id));
     cards.set(device.id, card);
     return card;
   }
@@ -98,6 +114,24 @@
       card.button.textContent = busy ? 'Отправляем приглашение…' : waiting ? 'Ожидаем оценку гостя' : 'Попросить оценку';
       card.button.setAttribute('aria-label', card.button.textContent + ' · ' + (device.name || device.id));
       card.article.setAttribute('aria-busy', String(busy));
+      card.playback.hidden = !snapshot?.slideshow_selection_available;
+      const assigned = device.slideshow_slug || '';
+      const choiceSignature = JSON.stringify([choices, assigned]);
+      if (choiceSignature !== card.choiceSignature) {
+        const pending = card.dirty ? card.select.value : assigned;
+        const options = [new Option('Общая подборка', ''), ...choices.map((choice) => new Option(choice.name || choice.slug, choice.slug))];
+        for (const slug of [assigned, pending]) {
+          if (slug && !options.some((option) => option.value === slug)) options.push(new Option(slug + ' · нет в списке', slug));
+        }
+        card.select.replaceChildren(...options); card.select.value = pending; card.choiceSignature = choiceSignature;
+      }
+      if (!card.dirty) card.select.value = assigned;
+      card.select.setAttribute('aria-label', 'Подборка · ' + (device.name || device.id));
+      card.select.disabled = !connected || authRequired || card.saving || !catalogLoaded;
+      card.apply.disabled = !connected || authRequired || card.saving || !card.dirty;
+      card.apply.textContent = card.saving ? 'Сохраняем…' : 'Применить';
+      card.apply.setAttribute('aria-label', 'Применить подборку · ' + (device.name || device.id));
+      card.note.textContent = card.message || (card.dirty ? 'Изменение ещё не применено.' : assigned ? 'Назначена отдельная подборка.' : 'Используется общая подборка сервера.');
       if (request?.status === 'answered' || Number.isInteger(request?.score)) {
         const score = Number(request.score);
         card.requestTitle.textContent = 'Последняя оценка: ' + (score >= 1 && score <= 5 ? score + ' / 5 · ' + scores[score - 1] : 'принята');
@@ -120,7 +154,44 @@
     $('change-access').hidden = !token || authRequired;
     $('enrollment-panel').hidden = !connected || authRequired;
     $('enroll-device').disabled = !connected || authRequired || enrolling;
+    $('catalog-controls').hidden = !connected || authRequired || !snapshot?.slideshow_selection_available;
+    $('refresh-slideshows').disabled = catalogLoading;
+    $('catalog-status').textContent = catalogError || (catalogLoading ? 'Обновляем список…' : 'Подборки создаются в DonPoster. Здесь выбирается показ для каждого планшета.');
   }
+  async function loadCatalog() {
+    if (catalogLoading || !connected || authRequired || !snapshot?.slideshow_selection_available) return;
+    const attempt = generation; catalogLoading = true; catalogUpdated = Date.now(); render();
+    try {
+      const data = await json('/api/admin/slideshows', { token });
+      if (attempt !== generation || stopped) return;
+      if (!Array.isArray(data)) throw new Error('Не удалось прочитать список подборок.');
+      choices = data; catalogLoaded = true; catalogError = '';
+    } catch (error) {
+      if (attempt !== generation || stopped) return;
+      if (error.status === 401) requireLogin('Ключ доступа не принят.');
+      else catalogError = error.message + ' Нажмите «Обновить подборки» для повтора.';
+    } finally { catalogLoading = false; if (!stopped) render(); }
+  }
+  async function assignSlideshow(id) {
+    const card = cards.get(id);
+    if (!card || !connected || authRequired || card.saving || !card.dirty) return;
+    const attempt = generation, slug = card.select.value;
+    card.saving = true; card.message = ''; render();
+    try {
+      const data = await json('/api/admin/devices/' + encodeURIComponent(id) + '/slideshow', { method: 'PUT', token, body: JSON.stringify({ slug }) });
+      if (attempt !== generation || stopped) return;
+      revision += 1;
+      const device = snapshot?.devices?.find((item) => item.id === id);
+      if (device) device.slideshow_slug = data.slideshow_slug;
+      card.dirty = false;
+      card.message = device?.online ? 'Сохранено. Планшет обновит показ после завершения оценки.' : 'Сохранено. Подборка появится при подключении планшета.';
+    } catch (error) {
+      if (attempt !== generation || stopped) return;
+      if (error.status === 401) requireLogin('Ключ доступа не принят.');
+      else card.message = error.message;
+    } finally { card.saving = false; if (!stopped) render(); }
+  }
+  $('refresh-slideshows').addEventListener('click', loadCatalog);
   async function trigger(deviceId) {
     const device = snapshot?.devices?.find((item) => item.id === deviceId);
     if (!connected || authRequired || !device?.online || active(device.request) || busyDevices.has(deviceId)) return;
@@ -163,6 +234,7 @@
       $('login-panel').hidden = true;
       connection('Связь с сервером установлена · обновляем каждую секунду', true);
       render();
+      if (Date.now() - catalogUpdated > 30000) void loadCatalog();
     } catch (error) {
       if (attempt !== generation || stopped || error.name === 'AbortError') return;
       if (error.status === 401) requireLogin();
@@ -231,6 +303,7 @@
     if (!value) return;
     token = value; storage.set('don-admin-token', token); $('admin-token').value = '';
     generation += 1; revision += 1; authRequired = false;
+    catalogUpdated = 0;
     $('login-error').hidden = true; $('login-panel').hidden = true;
     connection('Проверяем ключ доступа…');
     pollController?.abort();

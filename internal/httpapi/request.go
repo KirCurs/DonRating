@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -55,11 +56,19 @@ func (h *Handler) TabletState(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
-	url := ""
-	if h.runtime.options.Slideshow != nil {
-		url = "/slideshow/"
+	slug, err := h.deviceSlideshow(r.Context(), id)
+	if err != nil {
+		storageError(w, err)
+		return
 	}
-	writeJSON(w, 200, map[string]any{"device_id": id, "server_now": now, "request": request, "slideshow_url": url, "slideshow_configured": url != ""})
+	playerURL := ""
+	if h.runtime.options.Slideshow != nil {
+		playerURL = "/slideshow/"
+		if slug != "" {
+			playerURL += "?show=" + url.QueryEscape(slug)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"device_id": id, "server_now": now, "request": request, "slideshow_url": playerURL, "slideshow_slug": slug, "slideshow_configured": playerURL != ""})
 }
 func (h *Handler) TabletAck(w http.ResponseWriter, r *http.Request) {
 	var input struct {
@@ -97,13 +106,22 @@ func (h *Handler) AdminState(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	assignments := map[string]string{}
+	if h.playback != nil {
+		assignments, err = h.playback.ListDeviceSlideshows(r.Context())
+		if err != nil {
+			storageError(w, err)
+			return
+		}
+	}
 	for _, device := range known {
 		request, err := h.store.GetLatestRequest(r.Context(), device.ID)
 		if err != nil {
 			storageError(w, err)
 			return
 		}
-		devices = append(devices, map[string]any{"id": device.ID, "name": device.Name, "online": h.runtime.online(device.ID, now), "last_seen": h.runtime.lastSeen(device.ID), "request": request})
+		devices = append(devices, map[string]any{"id": device.ID, "name": device.Name, "online": h.runtime.online(device.ID, now), "last_seen": h.runtime.lastSeen(device.ID), "request": request, "slideshow_slug": assignments[device.ID]})
 	}
-	writeJSON(w, 200, map[string]any{"devices": devices, "server_now": now, "request_ttl_seconds": int(h.runtime.options.RequestTTL.Seconds()), "slideshow_configured": h.runtime.options.Slideshow != nil})
+	_, catalogAvailable := h.runtime.options.Slideshow.(slideshowCatalog)
+	writeJSON(w, 200, map[string]any{"devices": devices, "server_now": now, "request_ttl_seconds": int(h.runtime.options.RequestTTL.Seconds()), "slideshow_configured": h.runtime.options.Slideshow != nil, "slideshow_selection_available": h.playback != nil && catalogAvailable})
 }

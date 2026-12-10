@@ -51,7 +51,7 @@
     let url;
     try { url = new URL(data.slideshow_url, location.origin); } catch { return; }
     if (url.origin !== location.origin || !url.pathname.startsWith('/slideshow/')) return;
-    if (playerURL) return;
+    if (playerURL === url.href || phase !== 'standby' || active(data.request)) return;
     playerURL = url.href;
     $('slideshow-player').src = url.href;
     $('slideshow-player').hidden = false;

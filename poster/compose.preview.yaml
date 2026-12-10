@@ -1,0 +1,118 @@
+name: don-go-preview
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: preview_bootstrap
+      POSTGRES_PASSWORD: "${PG_BOOTSTRAP_PASSWORD:?Generate deployment.env}"
+      POSTER_DB_PASSWORD: "${POSTER_DB_PASSWORD:?Generate deployment.env}"
+      RATING_DB_PASSWORD: "${RATING_DB_PASSWORD:?Generate deployment.env}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U preview_bootstrap -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [backend]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  poster-migrate:
+    image: donposter:preview
+    entrypoint: ["/usr/local/bin/donposter-migrate"]
+    command: []
+    environment:
+      DATABASE_URL: "postgresql://donposter:${POSTER_DB_PASSWORD}@postgres:5432/donposter?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+
+  rating-migrate:
+    image: postgres:17.12-alpine
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/scripts/rating-migrate.sql"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ratingdon
+      PGDATABASE: ratingdon
+      PGPASSWORD: "${RATING_DB_PASSWORD}"
+    volumes:
+      - ../migrations:/migrations:ro
+      - ./deploy/rating-migrate.sql:/scripts/rating-migrate.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+
+  poster:
+    image: donposter:preview
+    build:
+      context: .
+    environment:
+      DATABASE_URL: "postgresql://donposter:${POSTER_DB_PASSWORD}@postgres:5432/donposter?sslmode=disable"
+      ADMIN_PASSWORD: "${POSTER_ADMIN_PASSWORD:?Generate deployment.env}"
+      RATINGDON_URL: "http://rating:8080"
+      RATINGDON_ADMIN_TOKEN: "${RATING_ADMIN_TOKEN:?Generate deployment.env}"
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - poster-data:/data
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8093:8091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      poster-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend, frontend]
+    mem_limit: 384m
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  rating:
+    image: ratingdon:go-preview
+    build:
+      context: ..
+    environment:
+      APP_ADDR: 0.0.0.0:8080
+      DATABASE_URL: "postgresql://ratingdon:${RATING_DB_PASSWORD}@postgres:5432/ratingdon?sslmode=disable"
+      ADMIN_TOKEN: "${RATING_ADMIN_TOKEN:?Generate deployment.env}"
+      DEVICES_JSON: '[{"id":"preview-tablet","name":"Тестовый планшет Go"}]'
+      DEVICE_TOKENS_JSON: '{"preview-tablet":"${PREVIEW_TABLET_TOKEN:?Generate deployment.env}"}'
+      SLIDESHOW_URL: "http://poster:8091/slideshow/${SLIDESHOW_SLUG:-slideshow}"
+      REQUEST_TTL: 30s
+      GOMEMLIMIT: 96MiB
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8094:8080"
+    depends_on:
+      rating-migrate:
+        condition: service_completed_successfully
+      poster:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend, frontend]
+    mem_limit: 128m
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  poster-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:

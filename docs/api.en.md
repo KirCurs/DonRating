@@ -158,3 +158,19 @@ Enrolled devices use their key even when accessing the application locally.
 Enrollment errors include 400 `invalid_device`, 409 `device_conflict`,
 500 `registration_failed`, and 503 `registration_unavailable` if the storage
 implementation does not support enrollment. Database failures use `storage_error`.
+
+## Tablet slideshow assignment
+
+Both endpoints require the receptionist bearer token and same-origin requests.
+
+- `GET /api/admin/slideshows` returns `[{"name":"Reception","slug":"reception"}]`
+  from the configured content service. Source failure returns 502.
+- `PUT /api/admin/devices/{device_id}/slideshow` accepts `{"slug":"reception"}`
+  and returns `{"device_id":"...","slideshow_slug":"reception"}` (200).
+  An empty slug resets the default. Unknown devices return 404; unknown or
+  invalid slugs return 400; database failures return 500.
+
+Admin state includes `slideshow_selection_available` and each device's
+`slideshow_slug`. Tablet state includes its `slideshow_slug` and a same-origin
+`slideshow_url` such as `/slideshow/?show=reception`. Only the configured source
+host is contacted; client-provided source URLs are never accepted.

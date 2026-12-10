@@ -25,6 +25,7 @@ type RatingScore interface {
 type Handler struct {
 	store    RatingScore
 	registry DeviceRegistry
+	playback devicePlaybackStore
 	runtime  *runtimeState
 }
 type apiError struct {

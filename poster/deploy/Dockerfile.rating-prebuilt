@@ -1,0 +1,6 @@
+FROM alpine:3.23
+RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app
+COPY bin/feedback /usr/local/bin/feedback
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/feedback"]

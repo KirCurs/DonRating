@@ -12,3 +12,5 @@ feedback
 coverage.out
 node_modules
 .DS_Store
+poster
+.github

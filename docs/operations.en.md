@@ -176,3 +176,11 @@ There is currently no UI for revoking or renaming enrolled devices.
 For reliable unattended operation, configure the tablet OS/browser in kiosk mode
 and prevent screen sleep in device settings. Web fullscreen and wake lock are
 best-effort conveniences and do not replace kiosk configuration.
+
+## Per-device playback upgrade
+
+Apply migration `000005_device_slideshows` before starting the updated binary.
+The table stores assignments for both configured and enrolled tablets. Each
+assignment survives application and database container restarts. Presence still
+uses polling and is separate from the saved assignment. The companion preview
+runner `DonPoster/deploy/rating-migrate.sql` must support schema version 5.

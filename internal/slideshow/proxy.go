@@ -70,6 +70,15 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := *p.player
+	if playerRequest {
+		if selected := r.URL.Query().Get("show"); selected != "" {
+			if !ValidSlug(selected) || path.Base(path.Dir(p.player.Path)) != "slideshow" {
+				http.Error(w, "invalid slideshow", http.StatusBadRequest)
+				return
+			}
+			target.Path, target.RawPath = path.Join(path.Dir(p.player.Path), selected), ""
+		}
+	}
 	if !playerRequest {
 		target.Path = upstreamPath
 		target.RawPath = ""
@@ -188,7 +197,7 @@ func (p *proxy) allowed(value string) bool {
 		return true
 	}
 	segments := strings.Split(strings.Trim(value, "/"), "/")
-	if len(segments) == 5 && segments[0] == "api" && segments[1] == "slideshow" && segments[2] == "slug" && segments[3] != "" && segments[4] == "status" {
+	if len(segments) == 5 && segments[0] == "api" && segments[1] == "slideshow" && segments[2] == "slug" && segments[3] != "" && (segments[4] == "status" || segments[4] == "content") {
 		return true
 	}
 	for _, base := range []string{"/uploads/", "/poster/uploads/", "/static/", "/assets/"} {

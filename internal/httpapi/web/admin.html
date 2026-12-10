@@ -59,9 +59,13 @@
         </div>
       </section>
       <div class="device-picker">
-        <label class="field-label" for="device-picker">Планшет для оценки</label>
+        <label class="field-label" for="device-picker">Планшет</label>
         <select id="device-picker"><option value="">Все планшеты</option></select>
-        <p>Выберите планшет и нажмите «Попросить оценку» в его карточке.</p>
+        <p>Выберите планшет, назначьте ему подборку или попросите гостя оставить оценку.</p>
+      </div>
+      <div id="catalog-controls" class="catalog-controls" hidden>
+        <button id="refresh-slideshows" class="text-button" type="button">Обновить подборки</button>
+        <p id="catalog-status" role="status"></p>
       </div>
       <section id="device-list" class="device-list" aria-label="Планшеты стойки регистрации" aria-busy="true"></section>
       <p id="empty-devices" class="empty-devices" hidden>Планшеты пока не настроены.</p>

@@ -1,0 +1,9 @@
+/data/
+/bin/
+*.log
+.env
+.env.*
+deployment.env
+/backups/
+/output/
+/.playwright-cli/

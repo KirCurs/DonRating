@@ -1,0 +1,10 @@
+FROM alpine:3.23
+RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
+    && mkdir -p /data/uploads && chown -R 10001:10001 /data
+COPY bin/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY bin/donposter bin/donposter-migrate /usr/local/bin/
+USER 10001:10001
+WORKDIR /data
+EXPOSE 8091
+ENTRYPOINT ["/usr/local/bin/donposter"]
+CMD ["-addr", "0.0.0.0:8091", "-uploads", "/data/uploads"]

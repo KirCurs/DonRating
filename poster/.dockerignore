@@ -1,0 +1,8 @@
+.git
+data
+output
+.playwright-cli
+backups
+deployment.env
+.env*
+*.log

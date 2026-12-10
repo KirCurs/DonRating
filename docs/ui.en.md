@@ -72,3 +72,17 @@ user gesture and allow leaving it. For unattended tablets, use the operating
 system's kiosk or single-app mode. Setup depends on the tablet OS and browser.
 Wake lock requires a secure context (HTTPS or a browser-trusted local origin),
 is not supported by all devices, and may be denied by device settings.
+
+## Choose a slideshow per tablet
+
+In the receptionist administration, select a tablet or leave “All tablets” visible.
+In its card, choose a slideshow under “Что показывать на планшете” and click
+“Применить”. Each tablet has its own persistent assignment. “Общая подборка”
+restores the player configured by `SLIDESHOW_URL`. An offline tablet receives
+the selection when it reconnects. An open rating form finishes before playback
+switches. Refresh an already open tablet page once after upgrading this version.
+
+Create and edit slideshows in DonPoster. Use “Обновить подборки” after adding
+a new one; the catalog also refreshes every 30 seconds. If an assigned show is
+deleted, assign another one or restore the default. Selection requires a
+compatible `/slideshow/<slug>` source exposing `/api/slideshows`.

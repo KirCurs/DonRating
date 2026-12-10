@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Дон · Слайд-шоу</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/player.css">
+  <script src="/assets/player.js" defer></script>
+</head>
+<body data-slug="{{.Slug}}" data-page-id="{{.PageID}}">
+  <main id="slideshow" aria-label="Слайд-шоу"></main>
+  <div id="player-message" class="message" role="status"><span class="brand">ДОН</span><p id="message-text">Загружаем слайды…</p></div>
+  <p id="connection-status" role="status" hidden></p>
+  <div id="controls" class="controls">
+    <button id="previous" aria-label="Предыдущий слайд">←</button>
+    <span id="position"></span>
+    <button id="next" aria-label="Следующий слайд">→</button>
+    <button id="fullscreen">Полный экран</button>
+  </div>
+</body>
+</html>
