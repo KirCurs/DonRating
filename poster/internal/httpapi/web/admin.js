@@ -14,6 +14,7 @@ let dirty = false;
 let uploadTarget = '';
 let uploading = false;
 let notificationTimer;
+let assignedDevices = null;
 
 function node(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -77,7 +78,7 @@ function pageByID(id) {
 function thumbnail(page) {
   const frame = node('div', { className: 'thumb' });
   if (!page) {
-    frame.append(node('div', { className: 'thumb-fallback' }, 'Нет страницы'));
+    frame.append(node('div', { className: 'thumb-fallback' }, 'Нет слайда'));
     return frame;
   }
   if (['image', 'video'].includes(page.background_type) && validMediaURL(page.background_value)) {
@@ -89,7 +90,7 @@ function thumbnail(page) {
     });
     frame.append(media);
   } else {
-    const fallback = node('div', { className: 'thumb-fallback' }, page.title || page.name || 'Страница');
+    const fallback = node('div', { className: 'thumb-fallback' }, page.title || page.name || 'Слайд');
     if (validColor(page.background_value)) fallback.style.backgroundColor = page.background_value;
     frame.append(fallback);
   }
@@ -115,8 +116,9 @@ async function loadData() {
     renderList();
     return;
   }
-  const result = await Promise.all([api('/api/admin/pages'), api('/api/admin/slideshows')]);
+  const result = await Promise.all([api('/api/admin/pages'), api('/api/admin/slideshows'), api('/api/admin/tablets').catch(() => null)]);
   [pages, slideshows] = result;
+  assignedDevices = Array.isArray(result[2]?.devices) ? result[2].devices : null;
   $('load-error').hidden = true;
   renderList();
 }
@@ -129,40 +131,47 @@ function renderList() {
   $('record-count').textContent = `${visible.length} из ${source.length}`;
   $('list').className = section === 'slideshows' ? 'slideshow-list' : 'pages-grid';
   $('list').replaceChildren(...visible.map(section === 'slideshows' ? slideshowCard : pageCard));
-  if (!visible.length) $('list').append(node('div', { className: 'empty' }, searching ? 'Ничего не найдено' : section === 'slideshows' ? 'Создайте подборку и добавьте в неё страницы.' : 'Добавьте первую страницу с изображением, видео или текстом.'));
+  if (!visible.length) {
+    const empty = node('div', { className: 'empty' },
+      node('h2', {}, searching ? 'Ничего не найдено' : section === 'slideshows' ? 'Плейлистов пока нет' : 'Добавьте первый слайд'),
+      node('p', {}, searching ? 'Попробуйте другое название или очистите поиск.' : section === 'slideshows' ? 'Сначала подготовьте слайды, затем объедините их в плейлист.' : 'Загрузите фото или видео. После сохранения его можно добавить в плейлист.'));
+    if (!searching) empty.append(button(section === 'slideshows' && pages.length ? 'Создать плейлист' : 'Добавить слайд', () => section === 'slideshows' && pages.length ? openSlideshow() : openPage(), 'primary'));
+    $('list').append(empty);
+  }
 }
 
 function slideshowCard(slideshow) {
   const filmstrip = node('div', { className: 'filmstrip' });
   const previewPages = slideshow.page_ids.map(pageByID).filter(Boolean).slice(0, 4);
   for (const page of previewPages) filmstrip.append(thumbnail(page));
-  if (!previewPages.length) filmstrip.append(node('div', { className: 'thumb-fallback' }, 'Нет доступных страниц'));
+  if (!previewPages.length) filmstrip.append(node('div', { className: 'thumb-fallback' }, 'Нет доступных слайдов'));
   const playing = Boolean(slideshow.is_playing);
   const heading = node('div', { className: 'card-heading' },
-    node('h2', {}, slideshow.name), node('span', { className: 'playback-state' + (playing ? '' : ' paused') }, playing ? 'Запущена' : 'Пауза'));
+    node('h2', {}, slideshow.name), node('span', { className: 'playback-state' + (playing ? '' : ' paused') }, playing ? 'Показ включён' : 'Показ на паузе'));
   const actions = node('div', { className: 'card-actions' },
     button('Редактировать', () => openSlideshow(slideshow)),
     button(playing ? 'Приостановить' : 'Запустить', async () => {
       await send(`/api/admin/slideshows/${slideshow.id}/${playing ? 'stop' : 'play'}`, 'POST', { version: slideshow.version });
       await loadData();
     }),
-    node('a', { className: 'secondary preview-link', href: '/slideshow/' + encodeURIComponent(slideshow.slug), target: '_blank', rel: 'noopener' }, 'Просмотр'),
+    node('a', { className: 'secondary preview-link', href: '/slideshow/' + encodeURIComponent(slideshow.slug), target: '_blank', rel: 'noopener' }, 'Предпросмотр'),
+    button('Выбрать экраны', () => { $('nav-tablets').click(); notify('Выберите «' + slideshow.name + '» в карточках нужных экранов.'); }),
     node('span', { className: 'spacer' }));
   const position = slideshows.findIndex(item => item.id === slideshow.id);
-  const up = button('↑', () => reorderSlideshow(position, -1), 'icon-button', 'Поднять подборку');
-  const down = button('↓', () => reorderSlideshow(position, 1), 'icon-button', 'Опустить подборку');
+  const up = button('↑', () => reorderSlideshow(position, -1), 'icon-button', 'Поднять плейлист');
+  const down = button('↓', () => reorderSlideshow(position, 1), 'icon-button', 'Опустить плейлист');
   up.disabled = position === 0;
   down.disabled = position === slideshows.length - 1;
   actions.append(up, down, button('×', async () => {
-    if (!await confirmDelete(slideshow.name, 'Подборка будет удалена. Сами страницы сохранятся.')) return;
+    if (!await confirmDelete(slideshow.name, 'Плейлист будет удалён. Сами слайды сохранятся.')) return;
     await send(`/api/admin/slideshows/${slideshow.id}`, 'DELETE', { version: slideshow.version });
     await loadData();
-    notify('Подборка удалена');
-  }, 'icon-button', 'Удалить подборку'));
+    notify('Плейлист удалён');
+  }, 'icon-button', 'Удалить плейлист'));
   return node('article', { className: 'slideshow-card' }, filmstrip,
     node('div', { className: 'slideshow-info' }, heading,
-      node('span', { className: 'card-meta' }, `${slideshow.page_ids.length} стр. · ${Number(slideshow.display_duration || 0) / 1000} сек. на страницу`),
-      node('span', { className: 'card-address' }, `/slideshow/${slideshow.slug}`), actions));
+      node('span', { className: 'card-meta' }, `Слайдов: ${slideshow.page_ids.length} · ${Number(slideshow.display_duration || 0) / 1000} сек. на слайд`),
+      node('span', { className: 'card-meta assignment-meta' }, assignedDevices === null ? 'Назначение планшетам — в разделе «Экраны»' : 'Назначен отдельно: ' + (assignedDevices.filter(device => device.slideshow_slug === slideshow.slug).map(device => device.name || device.id).join(', ') || 'нет экранов (показ по умолчанию не учитывается)')), actions));
 }
 
 function pageCard(page) {
@@ -172,19 +181,19 @@ function pageCard(page) {
     button('⧉', async () => {
       await send(`/api/admin/pages/${page.id}/duplicate`, 'POST', { version: page.version });
       await loadData();
-      notify('Копия страницы создана');
-    }, 'icon-button', 'Создать копию страницы'),
+      notify('Копия слайда создана');
+    }, 'icon-button', 'Создать копию слайда'),
     button('×', async () => {
       const used = slideshows.filter(item => item.page_ids.some(id => Number(id) === Number(page.id))).length;
-      const message = used ? `Страница также будет убрана из подборок (${used}). Остальные страницы сохранятся.` : 'Страница будет удалена из библиотеки.';
+      const message = used ? `Слайд также будет убран из плейлистов (${used}). Остальные слайды сохранятся.` : 'Слайд будет удалён из библиотеки.';
       if (!await confirmDelete(page.name, message)) return;
       await send(`/api/admin/pages/${page.id}`, 'DELETE', { version: page.version });
       await loadData();
-      notify('Страница удалена');
-    }, 'icon-button', 'Удалить страницу'));
+      notify('Слайд удалён');
+    }, 'icon-button', 'Удалить слайд'));
   return node('article', { className: 'page-card' }, thumbnail(page),
     node('div', { className: 'page-card-body' }, node('h2', {}, page.name),
-      node('span', { className: 'card-meta' }, ({ color: 'Цветной фон', image: 'Изображение', video: 'Видео' })[page.background_type] || 'Страница'), actions));
+      node('span', { className: 'card-meta' }, ({ color: 'Цветной фон', image: 'Изображение', video: 'Видео' })[page.background_type] || 'Слайд'), actions));
 }
 
 async function reorderSlideshow(index, direction) {
@@ -207,7 +216,8 @@ function openSlideshow(slideshow = null) {
   editingSlideshow = slideshow ? clone(slideshow) : null;
   selectedPageIDs = (slideshow?.page_ids || []).map(Number);
   $('slideshow-form').reset();
-  $('slideshow-title').textContent = slideshow ? 'Редактировать подборку' : 'Новая подборка';
+  $('slideshow-form').querySelector('.advanced-options').open = false;
+  $('slideshow-title').textContent = slideshow ? 'Редактировать плейлист' : 'Новый плейлист';
   $('slideshow-name').value = slideshow?.name || '';
   $('slideshow-slug').value = slideshow?.slug || '';
   $('slideshow-slug').required = Boolean(slideshow);
@@ -217,6 +227,7 @@ function openSlideshow(slideshow = null) {
   $('slideshow-error').textContent = '';
   $('available-pages').replaceChildren(...pages.map(page => node('option', { value: page.id }, page.name)));
   $('add-page').disabled = !pages.length;
+  $('no-library-pages').hidden = pages.length > 0;
   renderSelectedPages();
   dirty = false;
   $('slideshow-dialog').showModal();
@@ -225,20 +236,20 @@ function openSlideshow(slideshow = null) {
 }
 
 function renderSelectedPages() {
-  $('selected-count').textContent = `${selectedPageIDs.length} стр.`;
+  $('selected-count').textContent = `Добавлено: ${selectedPageIDs.length}`;
   $('selected-pages').replaceChildren(...selectedPageIDs.map((id, index) => {
     const page = pageByID(id);
     const row = node('div', { className: 'selected-row' + (page ? '' : ' missing') },
       node('span', { className: 'position' }, String(index + 1)),
-      node('span', { className: 'page-label' }, page?.name || `Страница ${id} недоступна`));
-    const up = button('↑', () => moveSelectedPage(index, -1), 'icon-button', 'Поднять страницу');
-    const down = button('↓', () => moveSelectedPage(index, 1), 'icon-button', 'Опустить страницу');
+      node('span', { className: 'page-label' }, page?.name || `Слайд ${id} недоступен`));
+    const up = button('↑', () => moveSelectedPage(index, -1), 'icon-button', 'Поднять слайд');
+    const down = button('↓', () => moveSelectedPage(index, 1), 'icon-button', 'Опустить слайд');
     up.disabled = index === 0;
     down.disabled = index === selectedPageIDs.length - 1;
-    row.append(up, down, button('×', () => { selectedPageIDs.splice(index, 1); dirty = true; renderSelectedPages(); }, 'icon-button', 'Убрать страницу из подборки'));
+    row.append(up, down, button('×', () => { selectedPageIDs.splice(index, 1); dirty = true; renderSelectedPages(); }, 'icon-button', 'Убрать слайд из плейлиста'));
     return row;
   }));
-  if (!selectedPageIDs.length) $('selected-pages').append(node('p', { className: 'subtle' }, 'Добавьте страницы из библиотеки в нужном порядке.'));
+  if (!selectedPageIDs.length) $('selected-pages').append(node('p', { className: 'subtle' }, 'Пока пусто. Выберите слайд выше и нажмите «Добавить».'));
 }
 
 function moveSelectedPage(index, direction) {
@@ -253,7 +264,8 @@ async function openPage(id = null) {
     elements: [], transition_type: 'fade', transition_duration: 1000, display_duration: 10000
   };
   $('page-form').reset();
-  $('page-title').textContent = id ? 'Редактировать страницу' : 'Новая страница';
+  $('page-form').querySelectorAll('details').forEach(details => { details.open = false; });
+  $('page-title').textContent = id ? 'Редактировать слайд' : 'Новый слайд';
   $('page-name').value = editingPage.name;
   $('page-heading').value = editingPage.title || '';
   $('page-background-type').value = editingPage.background_type || 'color';
@@ -273,6 +285,9 @@ function updateBackgroundControls() {
   const color = $('page-background-type').value === 'color';
   $('color-label').hidden = !color;
   $('background-url-label').hidden = color;
+  const value = $('page-background-url').value;
+  $('background-file-status').textContent = color ? 'Для показа ролика или фотографии загрузите файл выше.' : value ? 'Файл выбран. Сохраните слайд, чтобы применить изменения.' : 'Выберите файл кнопкой «Загрузить фото или видео».';
+  $('upload-background').textContent = !color && value ? 'Заменить фото или видео' : 'Загрузить фото или видео';
 }
 
 function updatePageDraft() {
@@ -329,6 +344,7 @@ function selectElement(index) {
   const element = editingPage.elements[index];
   $('element-fields').hidden = !element;
   if (element) {
+    $('layout-options').open = true;
     const text = element.type === 'text';
     $('element-title').textContent = `Элемент ${index + 1}`;
     $('element-text-label').hidden = !text;
@@ -394,17 +410,24 @@ for (const target of ['slideshows', 'pages', 'tablets']) {
     section = target;
     $('load-error').hidden = true;
     $('search').value = '';
-    $('section-title').textContent = ({slideshows:'Подборки', pages:'Страницы', tablets:'Планшеты'})[target];
-    $('section-description').textContent = ({slideshows:'Страницы, порядок и настройки показа', pages:'Библиотека изображений, видео и макетов', tablets:'Выберите, какую подборку показывать на каждом планшете'})[target];
-    $('create').textContent = ({slideshows:'+ Новая подборка', pages:'+ Новая страница', tablets:'Обновить'})[target];
+    $('section-title').textContent = ({slideshows:'Плейлисты', pages:'Слайды', tablets:'Экраны'})[target];
+    $('section-description').textContent = ({slideshows:'Объедините слайды в последовательность для показа', pages:'Фото, видео и готовые макеты для ваших плейлистов', tablets:'Назначьте каждому планшету свой плейлист'})[target];
+    $('section-hint').textContent = ({slideshows:'Сохранить плейлист недостаточно: запустите его и назначьте экранам. На карточке виден статус показа.', pages:'Слайд — один экран с фото, видео или текстом. Изменения в нём появятся во всех плейлистах, где он используется.', tablets:'Выберите плейлист и нажмите «Сохранить показ». Новые планшеты подключаются в админке ресепшена RatingDon.'})[target];
+    $('create').textContent = ({slideshows:'+ Новый плейлист', pages:'+ Новый слайд', tablets:'Обновить'})[target];
     for (const nav of ['slideshows', 'pages', 'tablets']) {
       $('nav-' + nav).classList.toggle('active', nav === target);
       if (nav === target) $('nav-' + nav).setAttribute('aria-current', 'page');
       else $('nav-' + nav).removeAttribute('aria-current');
     }
+    document.querySelectorAll('[data-section]').forEach(step => {
+      step.classList.toggle('current', step.dataset.section === target);
+      if (step.dataset.section === target) step.setAttribute('aria-current', 'step');
+      else step.removeAttribute('aria-current');
+    });
     try { await loadData(); } catch (error) { notify(error.message, true); }
   });
 }
+document.querySelectorAll('[data-section]').forEach(step => step.addEventListener('click', () => $('nav-' + step.dataset.section).click()));
 $('search').addEventListener('input', renderList);
 $('create').addEventListener('click', () => run($('create'), () => section === 'tablets' ? loadData() : section === 'slideshows' ? openSlideshow() : openPage()));
 
@@ -426,7 +449,7 @@ $('add-page').addEventListener('click', () => {
   dirty = true;
   renderSelectedPages();
   $('selected-pages').scrollTop = $('selected-pages').scrollHeight;
-  notify('Страница добавлена. Сохраните подборку, чтобы применить изменение.');
+  notify('Слайд добавлен. Сохраните плейлист, чтобы применить изменение.');
 });
 
 $('slideshow-form').addEventListener('submit', async event => {
@@ -445,7 +468,7 @@ $('slideshow-form').addEventListener('submit', async event => {
     dirty = false;
     $('slideshow-dialog').close();
     await loadData();
-    notify('Подборка сохранена');
+    notify('Плейлист сохранён. Проверьте запуск и назначьте его в разделе «Экраны».');
   } catch (error) { $('slideshow-error').textContent = error.message; }
   finally { submit.disabled = false; }
 });
@@ -497,6 +520,7 @@ $('upload-file').addEventListener('change', async () => {
     body.append('file', file);
     const result = await api('/api/admin/upload', { method: 'POST', body });
     if (target === 'background') {
+      if (!$('page-name').value.trim()) $('page-name').value = file.name.replace(/\.[^.]+$/, '');
       $('page-background-type').value = result.type;
       $('page-background-url').value = result.url;
       updatePageDraft();
@@ -504,7 +528,7 @@ $('upload-file').addEventListener('change', async () => {
       renderCanvas();
       dirty = true;
     } else addElement({ type: result.type, src: result.url, width: 60, height: 60, autoplay: true, loop: true, muted: true, playsinline: true });
-    notify('Материал загружен. Сохраните страницу, чтобы применить изменения.');
+    notify('Материал загружен. Сохраните слайд, чтобы применить изменения.');
   } catch (error) { notify(error.message, true); }
   finally { uploading = false; $('upload-background').disabled = false; $('add-image').disabled = false; }
 });
@@ -528,7 +552,7 @@ $('page-form').addEventListener('submit', async event => {
     $('page-dialog').close();
     $('canvas').replaceChildren();
     await loadData();
-    notify('Страница сохранена');
+    notify('Слайд сохранён');
   } catch (error) { $('page-error').textContent = error.message; }
   finally { submit.disabled = false; }
 });

@@ -5,7 +5,8 @@
 ## Receptionist screen
 
 URL: `/admin`. If authorization is enabled, enter the receptionist token.
-Use **«Подключить планшет»** (Connect a tablet) to enter a name and generate
+Use **«+ Подключить планшет»** (Connect a tablet) to open the enrollment dialog,
+enter a name and click **«Создать ссылку»** to generate
 an enrollment link and a QR code. Scan the code with the tablet camera,
 or open the link once on the tablet. It contains a device
 secret, so share it only with staff. The QR contains the complete enrollment
@@ -18,10 +19,30 @@ the device is created; the database stores its SHA-256 digest.
 The device is saved in PostgreSQL and remains registered after server restarts.
 The tablet appears online when its page starts polling. This is enrollment
 and automatic presence detection, not a network scan of unrelated devices.
-Choose a tablet in **«Планшет для оценки»** (Rating tablet), or show all cards.
+Choose a tablet in **«Показать планшеты»** (Show tablets), or show all cards.
 Each tablet card shows connectivity, its current request, and its latest answer.
-Click **«Попросить оценку»** (Request a rating) when the tablet is online and has
+Click **«Запросить оценку»** (Request a rating) when the tablet is online and has
 no active request. The server generates the request ID and expiration time.
+
+Playback and the technical device ID are under **«Настройки планшета»** in each
+card. Catalog refresh is under **«Настройки показа и список плейлистов»** below
+the cards. A saved assignment is not confirmation of playback on the device.
+
+## DonPoster content workflow
+
+The three buttons at the top guide users through slides, playlists and screens.
+In **«Слайды»**, create a slide and use **«Загрузить фото или видео»** to fill it
+with an image or video up to 200 MiB. Media is cropped to fill the slide. An empty
+slide name is filled from the uploaded filename. Save the slide; text, overlays
+and positioning remain available in advanced settings.
+
+In **«Плейлисты»**, select slides, arrange them and set their duration. This
+duration also applies to videos. Transitions and the URL are in an expandable
+section. Save the playlist and enable playback on its card.
+
+In **«Экраны»**, choose a playlist for each tablet and click **«Сохранить показ»**.
+Playlist cards list explicit device assignments, excluding devices that use the
+server default. New devices are enrolled through RatingDon.
 
 ## Guest screen
 
@@ -76,13 +97,15 @@ is not supported by all devices, and may be denied by device settings.
 ## Choose a slideshow per tablet
 
 In the receptionist administration, select a tablet or leave “All tablets” visible.
-In its card, choose a slideshow under “Что показывать на планшете” and click
-“Применить”. Each tablet has its own persistent assignment. “Общая подборка”
+Expand “Настройки планшета” in its card, choose a slideshow under
+“Что показывать на планшете” and click “Сохранить показ”. Each tablet has its own
+persistent assignment. “Плейлист по умолчанию”
 restores the player configured by `SLIDESHOW_URL`. An offline tablet receives
 the selection when it reconnects. An open rating form finishes before playback
 switches. Refresh an already open tablet page once after upgrading this version.
 
-Create and edit slideshows in DonPoster. Use “Обновить подборки” after adding
+Create and edit slideshows in DonPoster. Use “Обновить список плейлистов” in the
+settings section below the cards after adding
 a new one; the catalog also refreshes every 30 seconds. If an assigned show is
 deleted, assign another one or restore the default. Selection requires a
 compatible `/slideshow/<slug>` source exposing `/api/slideshows`.

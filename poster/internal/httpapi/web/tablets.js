@@ -23,7 +23,7 @@ window.PosterTablets = (() => {
       if (!Array.isArray(state.devices)) throw new Error('Не удалось прочитать список планшетов');
       devices = state.devices; available = state.slideshow_selection_available === true;
       connected = true; loaded = true;
-      error(available ? '' : 'В RatingDon не настроен источник подборок. Выбор показа пока недоступен.');
+      error(available ? '' : 'В RatingDon не настроен источник плейлистов. Выбор показа пока недоступен.');
     } catch (failure) {
       if (attempt !== generation || !activeSection()) return;
       connected = false;
@@ -39,15 +39,15 @@ window.PosterTablets = (() => {
     if (card) return card;
     const title = node('h2', {}, device.name || device.id);
     const badge = node('span', {className:'tablet-presence'});
-    const identity = node('p', {className:'tablet-id'}, device.id);
+    const identity = node('details', {className:'tablet-identity'}, node('summary', {}, 'Данные устройства'), node('p', {className:'tablet-id'}, device.id));
     const current = node('p', {className:'tablet-current'});
-    const select = node('select', {'aria-label':'Подборка · ' + (device.name || device.id)});
+    const select = node('select', {'aria-label':'Плейлист · ' + (device.name || device.id)});
     const label = node('label', {}, 'Что показывать на планшете', select);
-    const apply = node('button', {className:'primary',type:'button','aria-label':'Применить подборку · ' + (device.name || device.id)}, 'Применить');
+    const apply = node('button', {className:'primary',type:'button','aria-label':'Сохранить показ · ' + (device.name || device.id)}, 'Сохранить показ');
     const note = node('p', {className:'tablet-note',role:'status'});
     const article = node('article', {className:'tablet-card'},
-      node('div', {className:'tablet-heading'}, title, badge), identity, current,
-      node('div', {className:'tablet-controls'}, label, apply), note);
+      node('div', {className:'tablet-heading'}, title, badge), current,
+      node('div', {className:'tablet-controls'}, label, apply), note, identity);
     card = {article,title,badge,identity,current,select,apply,note,dirty:false,saving:false,message:'',signature:''};
     select.addEventListener('change', () => {
       card.dirty = select.value !== (devices.find(item => item.id === device.id)?.slideshow_slug || '');
@@ -73,18 +73,18 @@ window.PosterTablets = (() => {
       card.badge.textContent = !connected ? 'Нет связи' : online ? 'В сети' : 'Не в сети';
       card.badge.classList.toggle('online', online);
       const assigned = slideshows.find(show => show.slug === slug);
-      card.current.textContent = 'Сейчас назначено: ' + (slug ? assigned?.name || slug + ' · нет в списке' : 'Общая подборка');
+      card.current.textContent = 'Сейчас назначено: ' + (slug ? assigned?.name || slug + ' · нет в списке' : 'Плейлист по умолчанию');
       const signature = JSON.stringify([slideshows.map(show => [show.slug,show.name]), slug]);
       if (signature !== card.signature) {
         const pending = card.dirty ? card.select.value : slug;
-        const options = [new Option('Общая подборка', ''), ...slideshows.map(show => new Option(show.name, show.slug))];
+        const options = [new Option('Плейлист по умолчанию', ''), ...slideshows.map(show => new Option(show.name, show.slug))];
         for (const missing of [slug,pending]) if (missing && !options.some(option => option.value === missing)) options.push(new Option(missing + ' · нет в списке',missing));
         card.select.replaceChildren(...options); card.select.value = pending; card.signature = signature;
       }
       if (!card.dirty) card.select.value = slug;
       card.select.disabled = card.saving || !connected || !available;
       card.apply.disabled = card.saving || !connected || !available || !card.dirty;
-      card.apply.textContent = card.saving ? 'Сохраняем…' : 'Применить';
+      card.apply.textContent = card.saving ? 'Сохраняем…' : 'Сохранить показ';
       card.note.textContent = card.message || (card.dirty ? 'Изменение ещё не применено.' : online ? 'Изменение показа дождётся завершения открытой формы оценки.' : 'Настройка сохранится и появится на планшете при подключении.');
       children.push(card.article);
     }
@@ -104,8 +104,8 @@ window.PosterTablets = (() => {
       const device = devices.find(item => item.id === id);
       if (device) device.slideshow_slug = result.slideshow_slug;
       card.dirty = false;
-      card.message = device?.online ? 'Сохранено. Планшет применит подборку автоматически.' : 'Сохранено. Подборка появится при подключении планшета.';
-      notify('Подборка назначена планшету');
+      card.message = device?.online ? 'Сохранено. Планшет применит плейлист автоматически.' : 'Сохранено. Плейлист появится при подключении планшета.';
+      notify('Плейлист назначен планшету');
     } catch (failure) {
       if (attempt !== generation) return;
       if (failure.status === 401) showLogin();

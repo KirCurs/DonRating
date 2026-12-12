@@ -905,3 +905,50 @@ input[type=password] { min-width:0; width:100%; height:53px; border:1px solid #c
 .tablet-qr { width:100%; max-width:320px; background:#fff; border:1px solid var(--line) }
 .tablet-qr svg { display:block; width:100%; height:auto; aspect-ratio:1 }
 .tablet-qr-panel figcaption { margin-top:10px; font-size:12px; line-height:1.7; color:var(--muted) }
+
+/* Reception: daily actions first, device provisioning in a separate dialog. */
+.admin-page .admin-main { padding-top:36px }
+.admin-page .admin-intro { max-width:760px; margin-bottom:22px }
+.admin-page .admin-intro h1 { font-size:48px; margin:14px 0 }
+.admin-page .admin-intro .intro { font-size:14px }
+.reception-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin:24px 0 15px }
+.reception-toolbar .device-picker { margin:0; flex:1; max-width:420px }
+.reception-toolbar .button { min-height:46px; padding:12px 20px; font-size:13px }
+.device-summary { font-size:12px; color:var(--muted); margin:0 0 20px; line-height:1.6 }
+.admin-page .device-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px }
+.admin-page .device-card { padding:25px; border-radius:8px; min-width:0 }
+.admin-page .device-card h2 { font-size:29px }
+.admin-page .device-badge { font-size:11px }
+.admin-page .device-details { font-size:12px; min-height:0; margin:12px 0 }
+.device-current-show { font-size:12px; line-height:1.6; margin:0 0 18px; overflow-wrap:anywhere; color:var(--forest) }
+.admin-page .device-request-title { font-size:14px }
+.admin-page .device-request-note { font-size:12px }
+.admin-page .device-trigger { font-size:14px; border-radius:5px }
+.device-settings { margin-top:19px; border-top:1px solid var(--line); padding-top:15px }
+.device-settings summary, .reception-settings summary { cursor:pointer; font-size:13px; font-weight:600; padding:6px 0; color:var(--forest) }
+.device-settings .device-playback { border:0; padding:8px 0 14px }
+.device-settings .device-link { display:inline-block; font-size:12px; padding:8px 0 }
+.reception-settings { margin-top:28px; padding:18px 22px; background:#f0f1e8; border:1px solid var(--line); border-radius:7px }
+.reception-settings p { font-size:12px; color:var(--muted); line-height:1.8 }
+.reception-settings .catalog-controls { margin-bottom:0 }
+.admin-page .empty-devices { padding:32px; border:1px dashed var(--line); border-radius:8px; text-align:center }
+.empty-devices h2 { margin:0; font-size:30px }
+.empty-devices p { font-size:13px; line-height:1.8 }
+.empty-devices .button { margin-top:12px }
+.enrollment-dialog { padding:0; width:640px; max-width:calc(100vw - 28px); max-height:calc(100dvh - 40px); overflow:auto; border:1px solid var(--line); border-radius:9px; color:var(--forest); background:var(--ivory) }
+.enrollment-dialog::backdrop { background:#20302580 }
+.enrollment-dialog #enrollment-panel { border:0; margin:0; padding:28px; max-width:none }
+.enrollment-heading { display:flex; align-items:center; justify-content:space-between; gap:16px }
+.enrollment-heading h2 { font-size:30px }
+.enrollment-dialog .login-row { flex-wrap:wrap }
+.enrollment-dialog .login-row input { flex:1 1 200px }
+.enrollment-dialog .login-row .button { font-size:13px; padding:12px 20px }
+.admin-page summary:focus-visible { outline:2px solid var(--forest); outline-offset:4px }
+@media(max-width:700px) {
+  .admin-page .admin-intro h1 { font-size:38px }
+  .admin-page .device-list { grid-template-columns:1fr }
+  .reception-toolbar { flex-direction:column; align-items:stretch; gap:14px }
+  .reception-toolbar .device-picker { max-width:none }
+  .enrollment-dialog #enrollment-panel { padding:20px }
+  .enrollment-heading h2 { font-size:26px }
+}

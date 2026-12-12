@@ -22,9 +22,9 @@
     </header>
     <main class="admin-main">
       <div class="admin-intro">
-        <div class="eyebrow"><span></span> Обратная связь</div>
-        <h1>Оценка отдыха</h1>
-        <p class="intro">Пригласите гостя оценить отдых.<br>Форма появится на выбранном планшете на <span id="request-ttl">30</span> секунд.</p>
+        <div class="eyebrow"><span></span> Рабочее место ресепшена</div>
+        <h1>Запросить оценку</h1>
+        <p class="intro">Выберите планшет и нажмите «Запросить оценку». Гость увидит форму на <span id="request-ttl">30</span> секунд, затем вернётся показ слайдов.</p>
       </div>
       <section id="login-panel" class="login-panel" hidden aria-labelledby="login-title">
         <h2 id="login-title">Доступ для сотрудника</h2>
@@ -37,11 +37,37 @@
       </section>
       <div class="connection-row"><p id="admin-connection" class="connection-status" role="status" aria-live="polite">Подключаемся к планшетам…</p><button id="change-access" class="text-button" hidden type="button">Изменить ключ доступа</button></div>
       <p id="admin-error" class="admin-error error-message" role="alert" hidden></p>
-      <section id="enrollment-panel" class="login-panel" aria-labelledby="enrollment-title">
-        <h2 id="enrollment-title">Подключить планшет</h2>
+      <div id="reception-workspace" hidden>
+      <div class="reception-toolbar">
+        <div class="device-picker">
+          <label class="field-label" for="device-picker">Показать планшеты</label>
+          <select id="device-picker"><option value="">Все планшеты</option></select>
+        </div>
+        <button id="open-enrollment" class="button button-secondary" type="button">+ Подключить планшет</button>
+      </div>
+      <p id="device-summary" class="device-summary" role="status"></p>
+      <section id="device-list" class="device-list" aria-label="Планшеты стойки регистрации" aria-busy="true"></section>
+      <div id="empty-devices" class="empty-devices" hidden><h2>Подключите первый планшет</h2><p>Дайте ему название, затем откройте ссылку или QR-код на самом устройстве.</p><button id="empty-enroll" class="button button-primary" type="button">Подключить планшет</button></div>
+      <details class="reception-settings">
+        <summary>Настройки показа и список плейлистов</summary>
+        <p>Плейлисты создаются в DonPoster. Чтобы изменить показ, откройте «Настройки планшета» в его карточке.</p>
+        <div id="catalog-controls" class="catalog-controls" hidden>
+          <button id="refresh-slideshows" class="text-button" type="button">Обновить список плейлистов</button>
+          <p id="catalog-status" role="status"></p>
+        </div>
+      </details>
+      </div>
+      <p class="admin-help">«В сети» означает, что планшет связывается с сервером. Если он не в сети, откройте приложение на устройстве и проверьте подключение.</p>
+    </main>
+    <footer class="page-footer"><span>Санаторий «Дон» <span class="footer-dot">·</span> Воронеж</span><span>Обратная связь на стойке регистрации</span></footer>
+  </div>
+  <dialog id="enrollment-dialog" class="enrollment-dialog" aria-labelledby="enrollment-title">
+      <section id="enrollment-panel" class="login-panel">
+        <div class="enrollment-heading"><h2 id="enrollment-title">Подключить планшет</h2><button id="close-enrollment" class="text-button" type="button">Закрыть</button></div>
+        <p>1. Назовите устройство → 2. Создайте ссылку → 3. Откройте её на планшете.</p>
         <form id="enrollment-form">
           <label class="field-label" for="device-name">Название, например «Ресепшен · левый»</label>
-          <div class="login-row"><input id="device-name" type="text" maxlength="100" required><button id="enroll-device" class="button button-primary" type="submit">Добавить</button></div>
+          <div class="login-row"><input id="device-name" type="text" maxlength="100" required><button id="enroll-device" class="button button-primary" type="submit">Создать ссылку</button></div>
         </form>
         <p id="enrollment-error" class="form-message error-message" role="alert" hidden></p>
         <div id="enrollment-result" hidden>
@@ -58,20 +84,6 @@
           <p id="copy-status" role="status" aria-live="polite"></p>
         </div>
       </section>
-      <div class="device-picker">
-        <label class="field-label" for="device-picker">Планшет</label>
-        <select id="device-picker"><option value="">Все планшеты</option></select>
-        <p>Выберите планшет, назначьте ему подборку или попросите гостя оставить оценку.</p>
-      </div>
-      <div id="catalog-controls" class="catalog-controls" hidden>
-        <button id="refresh-slideshows" class="text-button" type="button">Обновить подборки</button>
-        <p id="catalog-status" role="status"></p>
-      </div>
-      <section id="device-list" class="device-list" aria-label="Планшеты стойки регистрации" aria-busy="true"></section>
-      <p id="empty-devices" class="empty-devices" hidden>Планшеты пока не настроены.</p>
-      <p class="admin-help">Нажмите «Попросить оценку», когда планшет передан гостю. После ответа или через 30 секунд экран вернётся к показу слайдов.</p>
-    </main>
-    <footer class="page-footer"><span>Санаторий «Дон» <span class="footer-dot">·</span> Воронеж</span><span>Обратная связь на стойке регистрации</span></footer>
-  </div>
+  </dialog>
 </body>
 </html>
