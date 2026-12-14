@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,6 +79,55 @@ func testDatabase(t *testing.T) (*pgxpool.Pool, string) {
 		testDSN = parsed.String()
 	}
 	return pool, testDSN
+}
+
+func TestPostgresPlaylistPageSelection(t *testing.T) {
+	pool, dsn := testDatabase(t)
+	ctx := t.Context()
+	_, err := pool.Exec(ctx, `
+		INSERT INTO pages (id, name) VALUES (1, 'A'), (2, 'B'), (3, 'Other'), (9007199254740993, 'Large ID');
+		INSERT INTO slideshows (name, slug, page_ids) VALUES
+			('Selected', 'selected', '[2, "1", "2", 9007199254740993, 404, "01", "+1", null, 1.5, {}, "9223372036854775808"]'),
+			('Empty', 'empty', '[]'),
+			('Missing', 'missing', '[404, "bad"]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := postgres.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, test := range []struct {
+		slug string
+		want []int64
+	}{
+		{"selected", []int64{2, 1, 2, 9007199254740993}},
+		{"empty", []int64{}},
+		{"missing", []int64{}},
+	} {
+		show, err := store.SlideshowBySlug(ctx, test.slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages, err := store.PagesForSlideshow(ctx, show)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pages == nil {
+			t.Fatalf("%s: expected an array, got nil", test.slug)
+		}
+		got := make([]int64, len(pages))
+		for i, page := range pages {
+			got[i] = page["id"].(int64)
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: got page IDs %v, want %v", test.slug, got, test.want)
+		}
+	}
+	if _, err := store.PagesForSlideshow(ctx, poster.Record{"page_ids": "invalid"}); err == nil {
+		t.Error("expected an error for a malformed playlist")
+	}
 }
 
 func TestPostgresImportAndHTTP(t *testing.T) {
@@ -152,5 +202,22 @@ func TestPostgresImportAndHTTP(t *testing.T) {
 	var nextID int64
 	if err := pool.QueryRow(ctx, "INSERT INTO pages (name) VALUES ('Next') RETURNING id").Scan(&nextID); err != nil || nextID != 12 {
 		t.Fatalf("Imported IDs did not advance identity sequence: %d, %v", nextID, err)
+	}
+}
+
+func TestPostgresRejectsIncompatibleMigrationHistory(t *testing.T) {
+	for name, query := range map[string]string{
+		"gap":            "DELETE FROM schema_migrations WHERE version=1",
+		"newer database": "INSERT INTO schema_migrations (version) VALUES (999999)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testDatabase(t)
+			if _, err := pool.Exec(t.Context(), query); err != nil {
+				t.Fatal(err)
+			}
+			if err := migrations.Apply(t.Context(), pool); err == nil {
+				t.Fatal("expected incompatible migration history to be rejected")
+			}
+		})
 	}
 }

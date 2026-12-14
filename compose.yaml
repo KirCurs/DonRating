@@ -1,42 +1,64 @@
 name: ratingdon-pilot
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restricted: &restricted
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  logging: *logging
+
 services:
   postgres:
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
     image: postgres:16-alpine
+    networks: [backend]
     user: postgres
     environment:
-      POSTGRES_USER: ratingdon
+      POSTGRES_USER: postgres
       POSTGRES_DB: ratingdon
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Generate and export POSTGRES_PASSWORD first}"
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./deploy/init-ratingdon.sql:/docker-entrypoint-initdb.d/10-ratingdon.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ratingdon -d ratingdon"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ratingdon -d ratingdon"]
       interval: 3s
       timeout: 3s
       retries: 20
     restart: unless-stopped
 
   migrate:
+    <<: *restricted
     image: migrate/migrate:v4.20.1
-    user: "10001:10001"
-    depends_on:
-      postgres:
-        condition: service_healthy
+    environment:
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Generate and export POSTGRES_PASSWORD first}"
     volumes:
       - ./migrations:/migrations:ro
     command:
       - -path
       - /migrations
       - -database
-      - "postgres://ratingdon:${POSTGRES_PASSWORD:?Generate and export POSTGRES_PASSWORD first}@postgres:5432/ratingdon?sslmode=disable"
+      - "postgres://ratingdon@postgres:5432/ratingdon?sslmode=disable"
       - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
     restart: "no"
 
   app:
+    <<: *restricted
     build: .
-    user: "10001:10001"
+    networks: [backend, frontend]
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,7 +73,7 @@ services:
       REQUEST_TTL: "${REQUEST_TTL:-30s}"
       SLIDESHOW_URL: "${SLIDESHOW_URL:-}"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
       interval: 5s
@@ -63,3 +85,8 @@ services:
 
 volumes:
   postgres-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:

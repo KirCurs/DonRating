@@ -15,6 +15,7 @@ let uploadTarget = '';
 let uploading = false;
 let notificationTimer;
 let assignedDevices = null;
+let listRequest = 0;
 
 function node(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -110,13 +111,16 @@ function validColor(value) {
 }
 
 async function loadData() {
+  const request = ++listRequest;
   if (section === 'tablets') {
-    slideshows = await api('/api/admin/slideshows');
+    const shows = await api('/api/admin/slideshows');
+    if (request !== listRequest) return;
+    slideshows = shows;
     await window.PosterTablets.load();
-    renderList();
     return;
   }
   const result = await Promise.all([api('/api/admin/pages'), api('/api/admin/slideshows'), api('/api/admin/tablets').catch(() => null)]);
+  if (request !== listRequest) return;
   [pages, slideshows] = result;
   assignedDevices = Array.isArray(result[2]?.devices) ? result[2].devices : null;
   $('load-error').hidden = true;
@@ -155,7 +159,7 @@ function slideshowCard(slideshow) {
       await loadData();
     }),
     node('a', { className: 'secondary preview-link', href: '/slideshow/' + encodeURIComponent(slideshow.slug), target: '_blank', rel: 'noopener' }, 'Предпросмотр'),
-    button('Выбрать экраны', () => { $('nav-tablets').click(); notify('Выберите «' + slideshow.name + '» в карточках нужных экранов.'); }),
+    button('Выбрать экраны', () => openSection('tablets', slideshow)),
     node('span', { className: 'spacer' }));
   const position = slideshows.findIndex(item => item.id === slideshow.id);
   const up = button('↑', () => reorderSlideshow(position, -1), 'icon-button', 'Поднять плейлист');
@@ -369,7 +373,9 @@ function addElement(element) {
 }
 
 function showLogin() {
+  listRequest++;
   window.PosterTablets?.stop();
+  $('list').replaceChildren();
   $('workspace').hidden = true;
   $('login-screen').hidden = false;
   $('password').focus();
@@ -405,27 +411,32 @@ $('logout').addEventListener('click', () => run($('logout'), async () => {
 }));
 
 for (const target of ['slideshows', 'pages', 'tablets']) {
-  $('nav-' + target).addEventListener('click', async () => {
-    window.PosterTablets?.stop();
-    section = target;
-    $('load-error').hidden = true;
-    $('search').value = '';
-    $('section-title').textContent = ({slideshows:'Плейлисты', pages:'Слайды', tablets:'Экраны'})[target];
-    $('section-description').textContent = ({slideshows:'Объедините слайды в последовательность для показа', pages:'Фото, видео и готовые макеты для ваших плейлистов', tablets:'Назначьте каждому планшету свой плейлист'})[target];
-    $('section-hint').textContent = ({slideshows:'Сохранить плейлист недостаточно: запустите его и назначьте экранам. На карточке виден статус показа.', pages:'Слайд — один экран с фото, видео или текстом. Изменения в нём появятся во всех плейлистах, где он используется.', tablets:'Выберите плейлист и нажмите «Сохранить показ». Новые планшеты подключаются в админке ресепшена RatingDon.'})[target];
-    $('create').textContent = ({slideshows:'+ Новый плейлист', pages:'+ Новый слайд', tablets:'Обновить'})[target];
-    for (const nav of ['slideshows', 'pages', 'tablets']) {
-      $('nav-' + nav).classList.toggle('active', nav === target);
-      if (nav === target) $('nav-' + nav).setAttribute('aria-current', 'page');
-      else $('nav-' + nav).removeAttribute('aria-current');
-    }
-    document.querySelectorAll('[data-section]').forEach(step => {
-      step.classList.toggle('current', step.dataset.section === target);
-      if (step.dataset.section === target) step.setAttribute('aria-current', 'step');
-      else step.removeAttribute('aria-current');
-    });
-    try { await loadData(); } catch (error) { notify(error.message, true); }
+  $('nav-' + target).addEventListener('click', () => openSection(target));
+}
+
+async function openSection(target, selected = null) {
+  window.PosterTablets?.stop();
+  section = target;
+  $('list').replaceChildren();
+  $('record-count').textContent = 'Загрузка…';
+  $('load-error').hidden = true;
+  $('search').value = '';
+  $('section-title').textContent = ({slideshows:'Плейлисты', pages:'Слайды', tablets:'Экраны'})[target];
+  $('section-description').textContent = ({slideshows:'Объедините слайды в последовательность для показа', pages:'Фото, видео и готовые макеты для ваших плейлистов', tablets:'Назначьте каждому планшету свой плейлист'})[target];
+  $('section-hint').textContent = ({slideshows:'Сохранить плейлист недостаточно: запустите его и назначьте экранам. На карточке виден статус показа.', pages:'Слайд — один экран с фото, видео или текстом. Изменения в нём появятся во всех плейлистах, где он используется.', tablets:'Выберите плейлист и нажмите «Сохранить показ». Новые планшеты подключаются в админке ресепшена RatingDon.'})[target];
+  $('create').textContent = ({slideshows:'+ Новый плейлист', pages:'+ Новый слайд', tablets:'Обновить'})[target];
+  for (const nav of ['slideshows', 'pages', 'tablets']) {
+    $('nav-' + nav).classList.toggle('active', nav === target);
+    if (nav === target) $('nav-' + nav).setAttribute('aria-current', 'page');
+    else $('nav-' + nav).removeAttribute('aria-current');
+  }
+  document.querySelectorAll('[data-section]').forEach(step => {
+    step.classList.toggle('current', step.dataset.section === target);
+    if (step.dataset.section === target) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
   });
+  if (selected) window.PosterTablets.choose(selected);
+  try { await loadData(); } catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll('[data-section]').forEach(step => step.addEventListener('click', () => $('nav-' + step.dataset.section).click()));
 $('search').addEventListener('input', renderList);

@@ -40,7 +40,7 @@
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
   }
-  function media(kind, source, background, element = {}) {
+  function media(kind, source, background, element = {}, retryDelay = 3000) {
     const node = document.createElement(kind === 'video' ? 'video' : 'img');
     if (background) node.className = 'background';
     if (kind === 'video') {
@@ -50,13 +50,21 @@
       node.preload = 'metadata';
       node.dataset.autoplay = String(element.autoplay !== false);
     } else node.alt = '';
-    node.src = mediaURL(source);
     node.addEventListener('error', () => {
+      if (stopped || !node.isConnected) return;
       const warning = document.createElement('span');
       warning.className = 'media-error';
       warning.textContent = 'Материал недоступен';
-      if (node.parentNode) node.replaceWith(warning);
+      node.replaceWith(warning);
+      // A one-slide playlist may never change revision. Retry just the failed
+      // file while its scene is still mounted, respecting the rating overlay.
+      setTimeout(() => {
+        if (stopped || !warning.isConnected) return;
+        warning.replaceWith(media(kind, source, background, element, Math.min(30000, retryDelay * 2)));
+        resumeVideos();
+      }, retryDelay);
     }, { once: true });
+    node.src = mediaURL(source);
     return node;
   }
   function buildScene(position) {

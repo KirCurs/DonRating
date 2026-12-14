@@ -10,18 +10,89 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         service: [".", "poster"]
+    services:
+      postgres:
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: integration
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U tester -d integration"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     defaults:
       run:
         working-directory: ${{ matrix.service }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: ${{ matrix.service }}/go.mod
           cache-dependency-path: ${{ matrix.service }}/go.sum
-      - run: go test ./...
+      - run: go mod verify
+      - run: go mod tidy -diff
       - run: go vet ./...
+      - name: Run unit and PostgreSQL tests with the race detector
+        env:
+          TEST_DATABASE_URL: postgres://tester:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/integration?sslmode=disable
+        run: go test -count=1 -race -v ./...
+      - name: Check player recovery
+        if: matrix.service == '.'
+        run: node --test tests/*.test.cjs
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: poster
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and verify both services on a fresh database
+        run: |
+          sh scripts/generate-env.sh
+          docker compose --env-file deployment.env -f compose.preview.yaml build
+          docker compose --env-file deployment.env -f compose.preview.yaml up -d --wait --wait-timeout 180
+          curl --fail --silent --show-error http://127.0.0.1:8093/ready
+          curl --fail --silent --show-error http://127.0.0.1:8094/ready
+      - name: Verify that migrations can run twice
+        run: |
+          docker compose --env-file deployment.env -f compose.preview.yaml run --rm --no-deps poster-migrate
+          docker compose --env-file deployment.env -f compose.preview.yaml run --rm --no-deps rating-migrate
+      - name: Remove disposable CI containers and volumes
+        if: always()
+        run: docker compose --env-file deployment.env -f compose.preview.yaml down --volumes
+
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Upgrade a standalone database with existing assignments and ratings
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export ADMIN_TOKEN="$(openssl rand -hex 24)"
+          export DEVICE_TOKENS_JSON="$(printf '{"reception-1":"%s"}' "$(openssl rand -hex 24)")"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait postgres
+          docker compose run --rm --no-deps migrate -path /migrations \
+            -database 'postgres://ratingdon@postgres:5432/ratingdon?sslmode=disable' goto 5
+          docker compose exec -T postgres psql -U ratingdon -d ratingdon -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO ratings (request_id, score) VALUES ('old-test', 4);
+          INSERT INTO device_slideshows (device_id, slideshow_slug) VALUES ('reception-1', 'demo');
+          SQL
+          docker compose up --build -d --wait --wait-timeout 120
+          result=$(docker compose exec -T postgres psql -U ratingdon -d ratingdon -At -c "
+            SELECT current_setting('is_superuser'), dirty, score, slideshow_slug,
+                   to_regclass('rating_requests_device_history') IS NOT NULL
+            FROM schema_migrations CROSS JOIN ratings CROSS JOIN device_slideshows
+            WHERE request_id='old-test' AND version >= 6")
+          test "$result" = 'off|f|4|demo|t'
+          curl --fail --silent --show-error http://127.0.0.1:8080/ready

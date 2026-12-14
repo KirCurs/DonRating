@@ -9,6 +9,7 @@
   <link rel="preload" href="/assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/cormorant-semibold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/admin.css">
   <script src="/app.js" defer></script>
   <script src="/vendor/qrcode.js" defer></script>
   <script src="/enrollment-qr.js" defer></script>
@@ -24,7 +25,7 @@
       <div class="admin-intro">
         <div class="eyebrow"><span></span> Рабочее место ресепшена</div>
         <h1>Запросить оценку</h1>
-        <p class="intro">Выберите планшет и нажмите «Запросить оценку». Гость увидит форму на <span id="request-ttl">30</span> секунд, затем вернётся показ слайдов.</p>
+        <p class="intro">Выберите планшет и нажмите «Запросить оценку». У гостя будет до <span id="request-ttl">30</span> секунд на ответ. Затем планшет вернётся к экрану ожидания.</p>
       </div>
       <section id="login-panel" class="login-panel" hidden aria-labelledby="login-title">
         <h2 id="login-title">Доступ для сотрудника</h2>
@@ -57,7 +58,7 @@
         </div>
       </details>
       </div>
-      <p class="admin-help">«В сети» означает, что планшет связывается с сервером. Если он не в сети, откройте приложение на устройстве и проверьте подключение.</p>
+      <p class="admin-help">«В сети» означает, что планшет недавно связался с сервером оценок. Состояние плейлиста берём из DonPoster. Проверить, что слайды действительно видны, можно на самом планшете.</p>
     </main>
     <footer class="page-footer"><span>Санаторий «Дон» <span class="footer-dot">·</span> Воронеж</span><span>Обратная связь на стойке регистрации</span></footer>
   </div>

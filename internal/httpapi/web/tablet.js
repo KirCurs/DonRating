@@ -37,25 +37,45 @@
   let ackController = null;
   let ackedId = '';
   let stopped = false;
+  const player = $('slideshow-player');
   let playerURL = '';
+  let retryAt = 0;
+  let retryDelay = 0;
 
   function status(text) { $('tablet-status').textContent = text; }
   function playerMessage(type) {
     if (!playerURL) return;
-    $('slideshow-player').contentWindow?.postMessage({ type: 'don:' + type }, location.origin);
+    player.contentWindow?.postMessage({ type: 'don:' + type }, location.origin);
   }
-  $('slideshow-player').addEventListener('load', () => playerMessage(phase === 'standby' ? 'resume' : 'pause'));
+  // An iframe also fires load for an HTTP error page. Only the player bridge
+  // can confirm startup. Its own polling handles subsequent API outages.
+  player.addEventListener('load', () => {
+    if (playerURL && retryAt !== Infinity) retryAt = performance.now() + retryDelay;
+  });
+  window.addEventListener('message', event => {
+    if (stopped || event.origin !== location.origin || event.source !== player.contentWindow ||
+        event.data?.type !== 'don:ready' || event.data.url !== playerURL) return;
+    retryAt = Infinity;
+    player.hidden = false;
+    $('standby-brand').hidden = true;
+    playerMessage(phase === 'standby' ? 'resume' : 'pause');
+  });
   function configurePlayer(data) {
     // Keep the same browsing context throughout a guest's answer and subsequent invitations.
     if (typeof data.slideshow_url !== 'string' || !data.slideshow_url || data.slideshow_configured === false) return;
     let url;
     try { url = new URL(data.slideshow_url, location.origin); } catch { return; }
     if (url.origin !== location.origin || !url.pathname.startsWith('/slideshow/')) return;
-    if (playerURL === url.href || phase !== 'standby' || active(data.request)) return;
+    if (phase !== 'standby' || active(data.request)) return;
+    const samePlayer = playerURL === url.href;
+    if (samePlayer && performance.now() < retryAt) return;
+    retryDelay = samePlayer ? Math.min(30000, retryDelay * 2) : 2000;
+    // Allow a slow navigation to finish even if no load event arrives.
+    retryAt = performance.now() + Math.max(25000, retryDelay);
     playerURL = url.href;
-    $('slideshow-player').src = url.href;
-    $('slideshow-player').hidden = false;
-    $('standby-brand').hidden = true;
+    player.hidden = true;
+    $('standby-brand').hidden = false;
+    player.src = playerURL;
   }
   function showPhase(name, focus = false) {
     const wasStandby = phase === 'standby';

@@ -98,7 +98,13 @@ func (store *Store) SaveRatingRequest(ctx context.Context, request RatingRequest
 	return tx.Commit(ctx)
 }
 
-const selectRequest = `SELECT rr.id, rr.device_id, rr.status, rr.created_at, rr.expires_at, rr.answered_at, r.score
+// Each read uses one database timestamp for every device in the snapshot.
+const requestFields = `SELECT rr.id, rr.device_id,
+	CASE WHEN rr.status IN ('pending','displayed') AND rr.expires_at <= statement_timestamp()
+		THEN 'expired' ELSE rr.status END,
+	rr.created_at, rr.expires_at, rr.answered_at, r.score`
+
+const selectRequest = requestFields + `
 	FROM rating_requests rr LEFT JOIN ratings r ON r.request_id=rr.id`
 
 func scanRequest(row pgx.Row) (RatingRequest, error) {
@@ -110,55 +116,77 @@ func scanRequest(row pgx.Row) (RatingRequest, error) {
 	return request, err
 }
 
-func (store *Store) GetRatingRequest(ctx context.Context, requestID string) (RatingRequest, error) {
+func (store *Store) expireRequest(ctx context.Context, requestID string) error {
 	_, err := store.db.Exec(ctx, `UPDATE rating_requests SET status='expired'
 		WHERE id=$1 AND status IN ('pending','displayed') AND expires_at<=clock_timestamp()`, requestID)
-	if err != nil {
+	return err
+}
+
+func (store *Store) GetRatingRequest(ctx context.Context, requestID string) (RatingRequest, error) {
+	if err := store.expireRequest(ctx, requestID); err != nil {
 		return RatingRequest{}, err
 	}
 	return scanRequest(store.db.QueryRow(ctx, selectRequest+" WHERE rr.id=$1", requestID))
 }
 
 func (store *Store) GetActiveRequest(ctx context.Context, deviceID string) (*RatingRequest, error) {
-	return store.getDeviceRequest(ctx, deviceID, true)
-}
-
-// GetLatestRequest includes closed history for the admin's last-result display.
-func (store *Store) GetLatestRequest(ctx context.Context, deviceID string) (*RatingRequest, error) {
-	return store.getDeviceRequest(ctx, deviceID, false)
-}
-
-func (store *Store) getDeviceRequest(ctx context.Context, deviceID string, activeOnly bool) (*RatingRequest, error) {
 	if strings.TrimSpace(deviceID) == "" {
 		return nil, ErrInvalidRequest
 	}
-	tx, err := store.db.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	if err = lockDevice(ctx, tx, deviceID); err != nil {
-		return nil, err
-	}
-	if err = expireDeviceRequests(ctx, tx, deviceID); err != nil {
-		return nil, err
-	}
-	query := selectRequest + " WHERE rr.device_id=$1"
-	if activeOnly {
-		query += " AND rr.status IN ('pending','displayed')"
-	}
-	query += " ORDER BY rr.created_at DESC, rr.id DESC LIMIT 1"
-	request, err := scanRequest(tx.QueryRow(ctx, query, deviceID))
+	// The partial unique index guarantees at most one matching row.
+	const query = selectRequest + " WHERE rr.device_id=$1 AND rr.status IN ('pending','displayed')"
+	request, err := scanRequest(store.db.QueryRow(ctx, query, deviceID))
 	if errors.Is(err, ErrRequestNotFound) {
-		return nil, tx.Commit(ctx)
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return nil, err
+	if request.Status == StatusExpired {
+		// Target the observed row only. A concurrent answer or replacement wins.
+		return nil, store.expireRequest(ctx, request.ID)
 	}
 	return &request, nil
+}
+
+func (store *Store) GetLatestRequest(ctx context.Context, deviceID string) (*RatingRequest, error) {
+	latest, err := store.GetLatestRequests(ctx, []string{deviceID})
+	return latest[deviceID], err
+}
+
+// GetLatestRequests includes closed history without updating it. LATERAL lets
+// PostgreSQL stop after the first index entry for each requested device.
+func (store *Store) GetLatestRequests(ctx context.Context, deviceIDs []string) (map[string]*RatingRequest, error) {
+	latest := make(map[string]*RatingRequest, len(deviceIDs))
+	if len(deviceIDs) == 0 {
+		return latest, nil
+	}
+	for _, id := range deviceIDs {
+		if strings.TrimSpace(id) == "" {
+			return nil, ErrInvalidRequest
+		}
+	}
+	const query = requestFields + `
+		FROM unnest($1::text[]) AS device(id)
+		CROSS JOIN LATERAL (
+			SELECT id, device_id, status, created_at, expires_at, answered_at
+			FROM rating_requests WHERE device_id = device.id
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		) rr
+		LEFT JOIN ratings r ON r.request_id = rr.id`
+	rows, err := store.db.Query(ctx, query, deviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		request, err := scanRequest(rows)
+		if err != nil {
+			return nil, err
+		}
+		latest[request.DeviceID] = &request
+	}
+	return latest, rows.Err()
 }
 
 func (store *Store) AcknowledgeRequest(ctx context.Context, requestID, deviceID string) error {

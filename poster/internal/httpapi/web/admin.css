@@ -153,6 +153,10 @@ legend { padding: 10px 0; font-size: 12px; font-weight: 600; }
 .workflow .current .step-number { background:var(--green); color:white }
 .section-hint { font-size:13px; line-height:1.8; max-width:790px; margin:20px 0 0; color:var(--muted) }
 .assignment-meta { line-height:1.7; overflow-wrap:anywhere }
+.assignment { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:16px 18px; margin-top:20px; border:1px solid #c8d7bd; border-radius:7px; background:#eef3e8 }
+.assignment div { flex:1 1 270px; overflow-wrap:anywhere }
+.assignment p { font-size:13px; line-height:1.6; margin:5px 0 0 }
+.tablet-target { flex-basis:100%; overflow-wrap:anywhere; font-size:14px; line-height:1.5 }
 .empty h2 { font:27px/1.3 Georgia,serif; color:var(--green); margin:0 0 12px }
 .empty p { font-size:13px; line-height:1.8; max-width:470px; margin:0 auto 20px }
 .advanced-options { border-top:1px solid var(--line); padding-top:14px; margin-top:16px }

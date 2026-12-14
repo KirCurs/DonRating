@@ -79,6 +79,37 @@ func TestSelectedPlayerRewritingAndCredentialIsolation(t *testing.T) {
 	if bridge, script := strings.Index(w.Body.String(), "data-don-bridge"), strings.Index(w.Body.String(), `src="/slideshow/screen/player.js"`); bridge < 0 || bridge > script {
 		t.Error("bridge must load before source scripts")
 	}
+	if !strings.Contains(w.Body.String(), "parent.postMessage({ type: 'don:ready', url: location.href }, location.origin)") {
+		t.Error("missing player startup acknowledgement")
+	}
+}
+
+func TestInvalidPlayerResponseCannotAcknowledgeStartup(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		mime   string
+		want   int
+	}{
+		{404, "text/html", 404},
+		{503, "text/html", 502},
+		{200, "text/plain", 502},
+	} {
+		source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", tc.mime)
+			w.WriteHeader(tc.status)
+			io.WriteString(w, "<html><head></head><body>Offline</body></html>")
+		}))
+		defer source.Close()
+		player, err := New(source.URL + "/slideshow/main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := httptest.NewRecorder()
+		player.ServeHTTP(res, httptest.NewRequest("GET", "/slideshow/", nil))
+		if res.Code != tc.want || res.Header().Get("Cache-Control") != "no-store" || strings.Contains(res.Body.String(), "data-don-bridge") {
+			t.Errorf("upstream %d %s: unexpected response %d %s", tc.status, tc.mime, res.Code, res.Body)
+		}
+	}
 }
 
 func TestSourceAssetURLsAndVideoClientTimeout(t *testing.T) {

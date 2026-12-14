@@ -122,6 +122,17 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "slideshow redirect refused", http.StatusBadGateway)
 		return
 	}
+	isHTML := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/html")
+	// Never install the player bridge on an upstream error page.
+	if playerRequest && (res.StatusCode != http.StatusOK || !isHTML) {
+		w.Header().Set("Cache-Control", "no-store")
+		status := http.StatusBadGateway
+		if res.StatusCode == http.StatusNotFound {
+			status = http.StatusNotFound
+		}
+		http.Error(w, "slideshow unavailable", status)
+		return
+	}
 	for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Cache-Control", "ETag", "Last-Modified", "Content-Encoding"} {
 		if value := res.Header.Get(name); value != "" {
 			w.Header().Set(name, value)
@@ -129,7 +140,6 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	isHTML := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/html")
 	contentType := strings.ToLower(res.Header.Get("Content-Type"))
 	isTextAsset := strings.HasPrefix(contentType, "text/css") || strings.Contains(contentType, "javascript")
 	if isTextAsset && r.Method != http.MethodHead {
@@ -284,6 +294,20 @@ const pauseBridge = `<script data-don-bridge>
   if (window.parent !== window) {
     Element.prototype.requestFullscreen = function () { return Promise.resolve(); };
     Element.prototype.webkitRequestFullscreen = function () {};
+    // Both legacy inline scripts and the deferred Go player run before this
+    // event. Missing local scripts must not acknowledge a blank player.
+    var failed = false;
+    function scriptError(event) {
+      var source = event.target instanceof HTMLScriptElement ? event.target.src : event.filename;
+      if (source && source.indexOf(location.origin + '/') === 0) failed = true;
+    }
+    window.addEventListener('error', scriptError, true);
+    document.addEventListener('DOMContentLoaded', function () {
+      window.removeEventListener('error', scriptError, true);
+      if (!failed && document.querySelector('script:not([data-don-bridge])')) {
+        parent.postMessage({ type: 'don:ready', url: location.href }, location.origin);
+      }
+    }, { once: true });
   }
   var paused = false, nextId = 0, frames = new Map(), playingVideos = new Set();
   var requestFrame = window.requestAnimationFrame.bind(window);

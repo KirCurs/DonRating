@@ -14,13 +14,17 @@ To run both services from a fresh checkout:
 ```sh
 cd poster
 sh scripts/generate-env.sh
-docker compose --env-file deployment.env -f compose.preview.yaml up --build -d --wait
+docker compose --env-file deployment.env -f compose.preview.yaml build
+docker compose --env-file deployment.env -f compose.preview.yaml up -d --wait
 ```
 
 Open DonPoster at `http://127.0.0.1:8093/admin` and RatingDon at
 `http://127.0.0.1:8094/admin`. Credentials are generated in the private
 `poster/deployment.env`; keep this file for future restarts. An empty deployment
-has no slideshows: create one and assign it to an enrolled tablet.
+starts without content. Create a slide and a playlist in DonPoster, start playback,
+then use **Выбрать экраны** and **Назначить на этот экран** on the target tablet card.
+The preview includes a test tablet named **Тестовый планшет Go**. Enroll real
+tablets through the receptionist interface and keep their links private.
 See the deployment guide in [English](poster/docs/operations.en.md) or
 [Russian](poster/docs/operations.ru.md) for network access and backups.
 The root `compose.yaml` continues to run RatingDon alone.
@@ -83,14 +87,14 @@ docker compose down
 ```
 
 `down` preserves data; adding `-v` deletes the database volume.
-For a native Go 1.25.3 setup, see [Operations](docs/operations.en.md).
+For a native Go 1.27.5 setup, see [Operations](docs/operations.en.md).
 Screen setup is covered in the [UI guide](docs/ui.en.md). Add further tablets
 by name in the receptionist interface and open each generated link on its device.
 Registration is persistent; no configuration edit or restart is needed.
 
-## Deployed preview
+## Local preview
 
-The preview is accessible from the internal network.
+These links work on the Docker host with the default preview ports.
 
 - [DonPoster slideshow administration](http://127.0.0.1:8093/admin)
 - [RatingDon receptionist administration](http://127.0.0.1:8094/admin)
@@ -108,7 +112,8 @@ The Go application does not load `.env` files automatically.
 | --- | --- |
 | `APP_ADDR` | Go HTTP address: `127.0.0.1:8080` for native execution; `0.0.0.0:8080` inside Compose |
 | `DATABASE_URL` | PostgreSQL connection string. Compose constructs it automatically; set it explicitly for a native setup |
-| `POSTGRES_PASSWORD` | PostgreSQL password for Compose |
+| `POSTGRES_PASSWORD` | Password for the standalone RatingDon database role |
+| `APP_PORT` | Standalone Compose host port on loopback, default 8080 |
 | `ADMIN_TOKEN` | Receptionist access token |
 | `DEVICES_JSON` | Tablet list, e.g. `[{"id":"reception-1","name":"Reception tablet 1"}]` |
 | `DEVICE_TOKENS_JSON` | Per-tablet tokens: `{"reception-1":"token"}` |
@@ -117,16 +122,26 @@ The Go application does not load `.env` files automatically.
 
 Network binding requires a distinct receptionist token and a token for each
 tablet, all at least 24 characters long. Compose requires these tokens and
-publishes the application only on `127.0.0.1:8080`. Physical tablets require
-network access to the published address.
+publishes the application on loopback only. For physical tablets, configure
+a trusted HTTPS endpoint and define which networks can reach it.
 
 See [Operations](docs/operations.en.md) for player integration, device configuration,
 migrations, and troubleshooting.
 
+## Checks
+
+CI runs both Go modules with PostgreSQL, the race detector, module checks
+and `go vet`. It also builds the combined Compose stack and runs its migrations
+twice. Run `node --test tests/*.test.cjs` to check player recovery locally.
+[Operations](docs/operations.en.md#tests-and-troubleshooting) explains how
+to enable the database-backed tests.
+
 ## Limitations
 
-- Intended for a pilot deployment. HTTP API and UI flows have been tested locally;
-  image builds and the full Compose stack still need verification.
+- Intended for a single-site pilot. In the combined setup, both services and
+  PostgreSQL run on one Docker host. Media lives on the DonPoster data volume.
+- The admin panel reports tablet connectivity and playlist state. Confirm actual
+  playback and fullscreen behavior on the target Android devices.
 - Supports a single application process. Tablet presence is kept in memory
   and restored by polling after a restart.
 - Each tablet can have only one active request. Tablets poll the API roughly

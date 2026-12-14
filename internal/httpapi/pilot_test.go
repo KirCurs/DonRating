@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func (s *ratingStoreStub) GetRatingRequest(context.Context, string) (feedback.Ra
 func (s *ratingStoreStub) GetActiveRequest(context.Context, string) (*feedback.RatingRequest, error) {
 	return nil, s.err
 }
-func (s *ratingStoreStub) GetLatestRequest(context.Context, string) (*feedback.RatingRequest, error) {
+func (s *ratingStoreStub) GetLatestRequests(context.Context, []string) (map[string]*feedback.RatingRequest, error) {
 	return nil, s.err
 }
 func (s *ratingStoreStub) AcknowledgeRequest(context.Context, string, string) error { return s.err }
@@ -46,11 +47,11 @@ func (s *pilotStore) GetRatingRequest(_ context.Context, id string) (feedback.Ra
 	}
 	return s.request, nil
 }
-func (s *pilotStore) GetLatestRequest(context.Context, string) (*feedback.RatingRequest, error) {
+func (s *pilotStore) GetLatestRequests(context.Context, []string) (map[string]*feedback.RatingRequest, error) {
 	if s.request.ID == "" {
 		return nil, nil
 	}
-	return &s.request, nil
+	return map[string]*feedback.RatingRequest{s.request.DeviceID: &s.request}, nil
 }
 func (s *pilotStore) GetActiveRequest(context.Context, string) (*feedback.RatingRequest, error) {
 	if s.request.ID == "" || s.request.Status == feedback.StatusAnswered {
@@ -85,6 +86,54 @@ func call(router http.Handler, method, path, body, token string) *httptest.Respo
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	return response
+}
+
+type batchStore struct {
+	*ratingStoreStub
+	calls [][]string
+}
+
+func (s *batchStore) GetLatestRequests(_ context.Context, ids []string) (map[string]*feedback.RatingRequest, error) {
+	s.calls = append(s.calls, ids)
+	return map[string]*feedback.RatingRequest{"right": {ID: "req-1", DeviceID: "right"}}, s.err
+}
+
+func TestAdminStateReadsAllDevicesInOneBatch(t *testing.T) {
+	store := &batchStore{ratingStoreStub: &ratingStoreStub{}}
+	router := NewRouterWithOptions(store, Options{Devices: []Device{{ID: "left"}, {ID: "right"}}})
+	response := call(router, "GET", "/api/admin/state", "", "")
+	if response.Code != http.StatusOK || len(store.calls) != 1 || !slices.Equal(store.calls[0], []string{"left", "right"}) {
+		t.Fatalf("status %d, batches %v", response.Code, store.calls)
+	}
+	var state struct {
+		Devices []struct {
+			ID      string                  `json:"id"`
+			Request *feedback.RatingRequest `json:"request"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Devices) != 2 || state.Devices[0].ID != "left" || state.Devices[0].Request != nil ||
+		state.Devices[1].ID != "right" || state.Devices[1].Request == nil || state.Devices[1].Request.ID != "req-1" {
+		t.Fatalf("unexpected devices: %s", response.Body.String())
+	}
+	store.err = errors.New("batch failed")
+	if got := call(router, "GET", "/api/admin/state", "", "").Code; got != http.StatusInternalServerError {
+		t.Fatalf("batch failure returned %d", got)
+	}
+}
+
+func TestFailedTabletPollDoesNotMarkDeviceOnline(t *testing.T) {
+	store := &ratingStoreStub{err: errors.New("storage failed")}
+	router := NewRouter(store)
+	if got := call(router, "GET", "/api/tablets/reception-1/state", "", "").Code; got != http.StatusInternalServerError {
+		t.Fatalf("failed poll returned %d", got)
+	}
+	store.err = nil
+	if got := call(router, "POST", "/requests", `{"device_id":"reception-1"}`, "").Code; got != http.StatusConflict {
+		t.Fatalf("invitation to offline device returned %d", got)
+	}
 }
 
 func TestPilotRequestFlow(t *testing.T) {

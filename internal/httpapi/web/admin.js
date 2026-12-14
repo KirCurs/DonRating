@@ -14,6 +14,8 @@
   const busyDevices = new Set();
   let token = storage.get('don-admin-token');
   let snapshot = null;
+  let serverAtReceipt = 0;
+  let receivedAt = 0;
   let connected = false;
   let authRequired = false;
   let generation = 0;
@@ -24,10 +26,11 @@
   let stopped = false;
   let lastConnected = null;
   let enrolling = false;
-  let choices = [];
+  let choices = new Map();
+  let defaultChoice;
   let catalogLoaded = false;
-  let catalogLoading = false;
-  let catalogUpdated = 0;
+  let catalogController = null;
+  let catalogUpdated = -Infinity;
   let catalogError = '';
 
   function connection(message, good = false) {
@@ -39,6 +42,12 @@
     $('admin-error').textContent = message;
   }
   function requireLogin(message = '') {
+    generation += 1;
+    pollController?.abort();
+    snapshot = null;
+    lastConnected = null;
+    resetCatalog();
+    showError('');
     $('enrollment-dialog').close();
     clearEnrollment();
     authRequired = true;
@@ -78,9 +87,12 @@
     const identity = document.createElement('p'); identity.className = 'device-details'; identity.textContent = 'ID: ' + device.id;
     settings.append(summary, identity, playback, link);
     const currentShow = document.createElement('p'); currentShow.className = 'device-current-show';
+    const showName = document.createElement('strong');
+    const showState = document.createElement('span');
+    currentShow.append(showName, showState);
     article.append(top, details, currentShow, request, button, settings);
     $('device-list').append(article);
-    const card = { article, title, badge, details, currentShow, requestTitle, requestNote, button, link, playback, select, apply, note, dirty: false, saving: false, choiceSignature: '', message: '' };
+    const card = { article, title, badge, details, currentShow, showName, showState, requestTitle, requestNote, button, link, playback, select, apply, note, dirty: false, saving: false, message: '' };
     select.addEventListener('change', () => {
       card.dirty = select.value !== (snapshot?.devices?.find((item) => item.id === device.id)?.slideshow_slug || '');
       card.message = ''; render();
@@ -89,14 +101,72 @@
     cards.set(device.id, card);
     return card;
   }
+  function showStatus(assigned, choice) {
+    if (!connected) return 'Нет связи с сервером. Назначение могло измениться.';
+    if (!snapshot.slideshow_configured) return 'Показ слайдов не настроен на сервере.';
+    if (!snapshot.slideshow_selection_available || catalogError) return 'Каталог DonPoster недоступен. Проверьте показ на планшете.';
+    if (!catalogLoaded) return 'Загружаем каталог DonPoster…';
+    if (!choices.size) return 'В DonPoster пока нет плейлистов. Создайте первый в разделе «Плейлисты».';
+    if (!choice) return assigned ? 'Плейлист не найден. Выберите другой в настройках планшета.' : 'Плейлист по умолчанию не найден в каталоге. Проверьте настройки показа.';
+    if (choice.page_count === 0) return 'Плейлист пуст. Добавьте слайды в DonPoster.';
+    if (choice.is_playing === false) return 'Показ на паузе. Нажмите «Запустить» в DonPoster.';
+    if (choice.is_playing !== true) return 'Источник не сообщает, включён ли показ.';
+    return '';
+  }
+  function renderPlayback(card, device) {
+    const assigned = device.slideshow_slug || '';
+    const choice = assigned ? choices.get(assigned) : defaultChoice;
+    const name = choice?.name || choice?.slug || assigned;
+    card.showName.textContent = 'Плейлист · ' + (name || 'по умолчанию') + (!assigned && name ? ' (по умолчанию)' : '');
+    const warning = showStatus(assigned, choice);
+    card.currentShow.classList.toggle('warning', Boolean(warning) && !(catalogController && !catalogLoaded && !catalogError));
+    const count = Number.isInteger(choice?.page_count) ? ' · Слайдов: ' + choice.page_count : '';
+    card.showState.textContent = warning || 'Показ включён в DonPoster' + count;
+    card.playback.hidden = !snapshot.slideshow_selection_available;
+    if (card.assigned !== assigned || card.choices !== choices) {
+      const pending = card.dirty ? card.select.value : assigned;
+      const options = [new Option('Плейлист по умолчанию', '')];
+      for (const item of choices.values()) {
+        const state = item.page_count === 0 ? ' · пуст' : item.is_playing === false ? ' · на паузе' : '';
+        options.push(new Option((item.name || item.slug) + state, item.slug));
+      }
+      for (const slug of new Set([assigned, pending])) {
+        if (!slug || choices.has(slug)) continue;
+        const option = new Option(slug + (catalogLoaded ? ' · нет в списке' : ''), slug);
+        option.disabled = true;
+        options.push(option);
+      }
+      card.select.replaceChildren(...options);
+      card.select.value = pending;
+      card.dirty = pending !== assigned;
+      if (card.assigned !== assigned || card.dirty) card.message = '';
+      card.assigned = assigned;
+      card.choices = choices;
+    }
+    const missing = card.dirty && card.select.value && !choices.has(card.select.value);
+    card.select.setAttribute('aria-label', 'Плейлист · ' + (device.name || device.id));
+    card.select.disabled = !connected || authRequired || card.saving || !catalogLoaded;
+    card.apply.disabled = card.select.disabled || !card.dirty || Boolean(missing);
+    card.apply.textContent = card.saving ? 'Сохраняем…' : 'Сохранить показ';
+    card.apply.setAttribute('aria-label', 'Сохранить показ · ' + (device.name || device.id));
+    card.note.classList.toggle('catalog-error', Boolean(missing) && catalogLoaded);
+    card.note.textContent = !catalogLoaded ? 'Дождитесь обновления каталога.' :
+      missing ? 'Выбранного плейлиста больше нет. Выберите другой.' :
+      card.message || (card.dirty ? 'Изменение ещё не сохранено.' : assigned ? 'Назначен отдельный плейлист.' : 'Назначен плейлист по умолчанию.');
+  }
+  function deviceStatus(device) {
+    if (!connected || authRequired) return 'Связь не подтверждена';
+    return device.online ? 'В сети' : 'Не в сети';
+  }
   function render() {
     const devices = Array.isArray(snapshot?.devices) ? snapshot.devices : [];
-    const signature = JSON.stringify(devices.map(({ id, name, online }) => [id, name, connected && online]));
+    const now = serverAtReceipt + (performance.now() - receivedAt);
+    const signature = JSON.stringify(devices.map(device => [device.id, device.name, deviceStatus(device)]));
     if (signature !== deviceSignature) {
       deviceSignature = signature;
       const all = new Option('Все планшеты', '');
       picker.replaceChildren(all, ...devices.map((device) => new Option(
-        (device.name || device.id) + ' · ' + device.id + (connected && device.online ? ' · В сети' : ' · Не в сети'), device.id)));
+        (device.name || device.id) + ' · ' + device.id + ' · ' + deviceStatus(device), device.id)));
       if (snapshot && selectedDevice && !devices.some((device) => device.id === selectedDevice)) {
         selectedDevice = ''; storage.set('don-admin-device', '');
       }
@@ -113,46 +183,36 @@
       const waiting = active(request);
       const busy = busyDevices.has(device.id);
       card.title.textContent = device.name || device.id;
-      card.badge.textContent = online ? 'В сети' : connected && !authRequired ? 'Не в сети' : 'Связь не подтверждена';
+      card.badge.textContent = deviceStatus(device);
       card.badge.classList.toggle('online', online);
-      card.details.textContent = online ? waiting ? 'Приглашение активно — дождитесь ответа гостя' : 'Планшет готов принять форму' : connected && !authRequired ? 'Откройте экран на планшете и проверьте подключение' : 'Ждём подтверждения соединения';
+      const lastSeen = Date.parse(device.last_seen);
+      const age = Math.max(0, Math.floor((now - lastSeen) / 1000));
+      const lastContact = !Number.isFinite(age) ? 'Связь ещё не установлена' :
+        age < 3 ? 'Последняя связь только что' : age < 60 ? 'Последняя связь ' + age + ' с назад' :
+        'Последняя связь ' + new Date(lastSeen).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      card.details.textContent = !connected ? 'Ждём ответа сервера оценок.' :
+        lastContact + (online ? ' · Сервер оценок доступен' : '. Проверьте подключение планшета.');
       card.button.disabled = !online || waiting || busy || authRequired;
       card.button.textContent = busy ? 'Отправляем приглашение…' : waiting ? 'Ожидаем оценку гостя' : 'Запросить оценку';
       card.button.setAttribute('aria-label', card.button.textContent + ' · ' + (device.name || device.id));
       card.article.setAttribute('aria-busy', String(busy));
-      card.playback.hidden = !snapshot?.slideshow_selection_available;
-      const assigned = device.slideshow_slug || '';
-      const currentChoice = choices.find(choice => choice.slug === assigned);
-      card.currentShow.textContent = snapshot?.slideshow_configured ? 'Плейлист: ' + (assigned ? currentChoice?.name || assigned : 'по умолчанию') : 'Показ слайдов не настроен';
-      const choiceSignature = JSON.stringify([choices, assigned]);
-      if (choiceSignature !== card.choiceSignature) {
-        const pending = card.dirty ? card.select.value : assigned;
-        const options = [new Option('Плейлист по умолчанию', ''), ...choices.map((choice) => new Option(choice.name || choice.slug, choice.slug))];
-        for (const slug of [assigned, pending]) {
-          if (slug && !options.some((option) => option.value === slug)) options.push(new Option(slug + ' · нет в списке', slug));
-        }
-        card.select.replaceChildren(...options); card.select.value = pending; card.choiceSignature = choiceSignature;
-      }
-      if (!card.dirty) card.select.value = assigned;
-      card.select.setAttribute('aria-label', 'Плейлист · ' + (device.name || device.id));
-      card.select.disabled = !connected || authRequired || card.saving || !catalogLoaded;
-      card.apply.disabled = !connected || authRequired || card.saving || !card.dirty;
-      card.apply.textContent = card.saving ? 'Сохраняем…' : 'Сохранить показ';
-      card.apply.setAttribute('aria-label', 'Сохранить показ · ' + (device.name || device.id));
-      card.note.textContent = card.message || (card.dirty ? 'Изменение ещё не сохранено.' : assigned ? 'Назначен отдельный плейлист.' : 'Используется плейлист сервера по умолчанию.');
-      if (request?.status === 'answered' || Number.isInteger(request?.score)) {
+      renderPlayback(card, device);
+      if (!connected) {
+        card.requestTitle.textContent = 'Нет связи с сервером';
+        card.requestNote.textContent = 'Статус приглашения обновится после подключения.';
+      } else if (request?.status === 'answered' || Number.isInteger(request?.score)) {
         const score = Number(request.score);
         card.requestTitle.textContent = 'Последняя оценка: ' + (score >= 1 && score <= 5 ? score + ' / 5 · ' + scores[score - 1] : 'принята');
-        card.requestNote.textContent = 'Спасибо гостю! Можно пригласить следующего.';
+        card.requestNote.textContent = online ? 'Можно пригласить следующего гостя.' : 'Дождитесь подключения планшета.';
       } else if (waiting) {
-        const seconds = Math.max(0, Math.ceil((Date.parse(request.expires_at) - Date.now()) / 1000));
-        card.requestTitle.textContent = request.status === 'displayed' ? 'Форма открыта на планшете' : 'Приглашение отправлено';
+        const seconds = Math.max(0, Math.ceil((Date.parse(request.expires_at) - now) / 1000));
+        card.requestTitle.textContent = request.status === 'displayed' ? 'Планшет подтвердил открытие формы' : 'Приглашение отправлено';
         card.requestNote.textContent = seconds > 0 ? 'Осталось около ' + Math.min(seconds, snapshot?.request_ttl_seconds || 30) + ' с' : 'Завершаем приглашение…';
       } else if (request?.status === 'expired') {
         card.requestTitle.textContent = 'Время ответа истекло';
-        card.requestNote.textContent = 'При необходимости пригласите гостя ещё раз.';
+        card.requestNote.textContent = online ? 'При необходимости пригласите гостя ещё раз.' : 'Дождитесь подключения планшета.';
       } else {
-        card.requestTitle.textContent = online ? 'Готов к следующему гостю' : connected && !authRequired ? 'Планшет не в сети' : 'Нет связи с сервером';
+        card.requestTitle.textContent = online ? 'Готов к следующему гостю' : 'Планшет не в сети';
         card.requestNote.textContent = online ? 'Одна оценка — одно приглашение.' : 'Запрос оценки станет доступен после восстановления связи.';
       }
     }
@@ -167,26 +227,47 @@
     $('enrollment-panel').hidden = authRequired;
     $('enroll-device').disabled = !connected || authRequired || enrolling;
     $('catalog-controls').hidden = !connected || authRequired || !snapshot?.slideshow_selection_available;
-    $('refresh-slideshows').disabled = catalogLoading;
-    $('catalog-status').textContent = catalogError || (catalogLoading ? 'Обновляем список…' : 'Плейлисты создаются в DonPoster. Здесь выбирается показ для каждого планшета.');
+    $('refresh-slideshows').disabled = Boolean(catalogController);
+    $('catalog-status').classList.toggle('catalog-error', Boolean(catalogError));
+    $('catalog-status').textContent = catalogController ? 'Обновляем список…' : catalogError || 'Каталог DonPoster обновляется каждые 30 секунд.';
+  }
+  function resetCatalog() {
+    catalogController?.abort();
+    catalogController = null;
+    catalogUpdated = -Infinity;
+    catalogError = '';
+    catalogLoaded = false;
+    choices = new Map();
+    defaultChoice = undefined;
   }
   async function loadCatalog() {
-    if (catalogLoading || !connected || authRequired || !snapshot?.slideshow_selection_available) return;
-    const attempt = generation; catalogLoading = true; catalogUpdated = Date.now(); render();
+    if (catalogController || !connected || authRequired || !snapshot?.slideshow_selection_available) return;
+    const controller = new AbortController();
+    catalogController = controller;
+    catalogUpdated = performance.now();
+    render();
     try {
-      const data = await json('/api/admin/slideshows', { token });
-      if (attempt !== generation || stopped) return;
-      if (!Array.isArray(data)) throw new Error('Не удалось прочитать список плейлистов.');
-      choices = data; catalogLoaded = true; catalogError = '';
+      const data = await json('/api/admin/slideshows', { token, signal: controller.signal });
+      if (catalogController !== controller || stopped) return;
+      if (!Array.isArray(data) || data.some(item => !item?.slug)) throw new Error('Не удалось прочитать список плейлистов.');
+      choices = new Map(data.map(item => [item.slug, item]));
+      defaultChoice = data.find(item => item.is_default === true);
+      catalogLoaded = true; catalogError = '';
     } catch (error) {
-      if (attempt !== generation || stopped) return;
+      if (catalogController !== controller || stopped) return;
       if (error.status === 401) requireLogin('Ключ доступа не принят.');
-      else catalogError = error.message + ' Нажмите «Обновить список плейлистов» для повтора.';
-    } finally { catalogLoading = false; if (!stopped) render(); }
+      else {
+        choices = new Map(); defaultChoice = undefined; catalogLoaded = false;
+        catalogError = error.message + ' Нажмите «Обновить список плейлистов» для повтора.';
+      }
+    } finally {
+      if (catalogController === controller) catalogController = null;
+      if (!stopped) render();
+    }
   }
   async function assignSlideshow(id) {
     const card = cards.get(id);
-    if (!card || !connected || authRequired || card.saving || !card.dirty) return;
+    if (!card || card.apply.disabled || card.playback.hidden) return;
     const attempt = generation, slug = card.select.value;
     card.saving = true; card.message = ''; render();
     try {
@@ -195,12 +276,15 @@
       revision += 1;
       const device = snapshot?.devices?.find((item) => item.id === id);
       if (device) device.slideshow_slug = data.slideshow_slug;
-      card.dirty = false;
-      card.message = device?.online ? 'Сохранено. Планшет обновит показ после завершения оценки.' : 'Сохранено. Плейлист появится при подключении планшета.';
+      card.dirty = false; card.assigned = data.slideshow_slug;
+      card.message = 'Назначение сохранено. Проверьте показ на планшете.';
     } catch (error) {
       if (attempt !== generation || stopped) return;
       if (error.status === 401) requireLogin('Ключ доступа не принят.');
-      else card.message = error.message;
+      else {
+        card.message = error.message;
+        if (error.code === 'unknown_slideshow' || error.code === 'catalog_unavailable') void loadCatalog();
+      }
     } finally { card.saving = false; if (!stopped) render(); }
   }
   $('refresh-slideshows').addEventListener('click', loadCatalog);
@@ -221,7 +305,7 @@
       if (error.status === 401) requireLogin('Ключ доступа не принят. Введите его ещё раз.');
       else {
         showError(error.message);
-        if (!error.status) { connected = false; connection('Нет связи с сервером. Данные на экране могут быть устаревшими.'); }
+        if (!error.status) { connected = false; resetCatalog(); connection('Нет связи с сервером. Данные на экране могут быть устаревшими.'); }
       }
     } finally {
       busyDevices.delete(deviceId); render();
@@ -242,15 +326,23 @@
       const data = await json('/api/admin/state', { token, signal: controller.signal });
       if (attempt !== generation || readRevision !== revision || stopped) return;
       if (!Array.isArray(data.devices)) throw new Error('Не удалось прочитать список планшетов.');
+      const assignedChanged = data.devices.some(device =>
+        cards.has(device.id) && cards.get(device.id).assigned !== (device.slideshow_slug || ''));
+      // Anchor every countdown to server time, including renders between polls.
+      const serverTime = Date.parse(data.server_now);
+      serverAtReceipt = Number.isFinite(serverTime) ? serverTime : Date.now();
+      receivedAt = performance.now();
       snapshot = data; connected = true; lastConnected = new Date();
+      if (!data.slideshow_selection_available && (catalogLoaded || catalogController || catalogError)) resetCatalog();
       $('login-panel').hidden = true;
       connection('Связь с сервером установлена · обновляем каждую секунду', true);
-      render();
-      if (Date.now() - catalogUpdated > 30000) void loadCatalog();
+      if (data.slideshow_selection_available && !catalogController && (assignedChanged || performance.now() - catalogUpdated >= 30000)) void loadCatalog();
+      else render();
     } catch (error) {
-      if (attempt !== generation || stopped || error.name === 'AbortError') return;
+      if (attempt !== generation || readRevision !== revision || stopped || error.name === 'AbortError') return;
       if (error.status === 401) requireLogin();
       else {
+        if (connected) resetCatalog();
         connected = false;
         const last = lastConnected ? ' Последнее обновление — ' + lastConnected.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.' : '';
         connection('Нет связи с сервером.' + last + ' Пробуем подключиться снова.');
@@ -323,17 +415,16 @@
     if (!value) return;
     token = value; storage.set('don-admin-token', token); $('admin-token').value = '';
     generation += 1; revision += 1; authRequired = false;
-    catalogUpdated = 0;
     $('login-error').hidden = true; $('login-panel').hidden = true;
     connection('Проверяем ключ доступа…');
     pollController?.abort();
     schedule(0);
   });
   $('change-access').addEventListener('click', () => {
-    generation += 1; pollController?.abort(); clearTimeout(pollTimer);
+    clearTimeout(pollTimer);
     requireLogin(); $('admin-token').focus();
   });
   window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
-  window.addEventListener('pagehide', () => { stopped = true; clearTimeout(pollTimer); pollController?.abort(); });
+  window.addEventListener('pagehide', () => { stopped = true; clearTimeout(pollTimer); pollController?.abort(); catalogController?.abort(); });
   render(); schedule(0);
 })();

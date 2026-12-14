@@ -2,11 +2,37 @@ package slideshow
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestCatalogMetadataIsOptional(t *testing.T) {
+	choices, err := decodeCatalog(strings.NewReader(`[
+		{"name":"Legacy","slug":"legacy"},
+		{"name":"Default","slug":"lobby","page_ids":[],"is_playing":0},
+		{"name":"Video","slug":"video","page_ids":["3",5,5],"is_playing":1},
+		{"name":"Other","slug":"other","page_ids":null,"is_playing":false},
+		{"name":"Unknown","slug":"unknown","page_ids":"?","is_playing":"?"}
+	]`), "lobby")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"name":"Legacy","slug":"legacy"},` +
+		`{"name":"Default","slug":"lobby","is_default":true,"is_playing":false,"page_count":0},` +
+		`{"name":"Video","slug":"video","is_playing":true,"page_count":3},` +
+		`{"name":"Other","slug":"other","is_playing":false},` +
+		`{"name":"Unknown","slug":"unknown"}]`
+	if string(got) != want {
+		t.Fatalf("unexpected catalog: %s", got)
+	}
+}
 
 func TestCatalogAndSelectedPlayerStayOnConfiguredSource(t *testing.T) {
 	calls := 0

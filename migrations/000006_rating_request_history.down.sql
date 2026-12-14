@@ -1,0 +1,1 @@
+DROP INDEX rating_requests_device_history;

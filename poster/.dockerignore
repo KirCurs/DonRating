@@ -6,3 +6,7 @@ backups
 deployment.env
 .env*
 *.log
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
