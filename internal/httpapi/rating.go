@@ -17,7 +17,7 @@ type RatingScore interface {
 	SaveRatingRequest(context.Context, feedback.RatingRequest) error
 	GetRatingRequest(context.Context, string) (feedback.RatingRequest, error)
 	GetActiveRequest(context.Context, string) (*feedback.RatingRequest, error)
-	GetLatestRequest(context.Context, string) (*feedback.RatingRequest, error)
+	GetLatestRequests(context.Context, []string) (map[string]*feedback.RatingRequest, error)
 	AcknowledgeRequest(context.Context, string, string) error
 	AnswerRequest(context.Context, string, string, int) (feedback.RatingRequest, error)
 }

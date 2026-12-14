@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"example.com/donposter/internal/poster"
@@ -76,21 +77,39 @@ func first(rows []poster.Record, err error) (poster.Record, error) {
 }
 
 func (store *Store) PagesForSlideshow(ctx context.Context, slideshow poster.Record) ([]poster.Record, error) {
-	rows, err := store.query(ctx, pageSelect+" ORDER BY order_index, id")
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]poster.Record, len(rows))
-	for _, page := range rows {
-		byID[fmt.Sprint(page["id"])] = page
-	}
-	ids, ok := slideshow["page_ids"].([]any)
+	rawIDs, ok := slideshow["page_ids"].([]any)
 	if !ok {
 		return nil, fmt.Errorf("slideshow page_ids must be an array")
 	}
+	// Legacy playlists mix JSON numbers and strings. Preserve exact matches:
+	// "01" and "+1" must not start resolving to page 1 after parsing.
+	ids := make([]int64, 0, len(rawIDs))
+	for _, raw := range rawIDs {
+		text := fmt.Sprint(raw)
+		id, err := strconv.ParseInt(text, 10, 64)
+		if err == nil && strconv.FormatInt(id, 10) == text {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return []poster.Record{}, nil
+	}
+	// Fetch each page once, then replay the playlist order including repeats.
+	rows, err := store.query(ctx, pageSelect+" WHERE id = ANY($1::bigint[])", ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]poster.Record, len(rows))
+	for _, page := range rows {
+		id, ok := page["id"].(int64)
+		if !ok {
+			return nil, fmt.Errorf("unexpected page id type %T", page["id"])
+		}
+		byID[id] = page
+	}
 	pages := make([]poster.Record, 0, len(ids))
 	for _, id := range ids {
-		if page, exists := byID[fmt.Sprint(id)]; exists {
+		if page, exists := byID[id]; exists {
 			pages = append(pages, page)
 		}
 	}

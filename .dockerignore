@@ -14,3 +14,9 @@ node_modules
 .DS_Store
 poster
 .github
+don-feedback
+output
+deployment.env
+*.sqlite
+*.sqlite3
+.playwright-cli

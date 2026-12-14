@@ -58,8 +58,14 @@ func integrationStore(t *testing.T) (*Store, *pgxpool.Pool) {
 		INSERT INTO rating_requests VALUES ('expired-legacy', 'legacy-device'), ('answered-legacy', 'legacy-device')`); err != nil {
 		t.Fatal(err)
 	}
-	applyTestMigration(t, pool, "000003_request_lifecycle.up.sql")
-	applyTestMigration(t, pool, "000004_device_registry.up.sql")
+	// The first two migrations establish the legacy schema used by the fixtures.
+	paths, err := filepath.Glob(filepath.Join("..", "..", "migrations", "*.up.sql"))
+	if err != nil || len(paths) < 3 {
+		t.Fatalf("discover migrations: %v (%d found)", err, len(paths))
+	}
+	for _, path := range paths[2:] {
+		applyTestMigration(t, pool, filepath.Base(path))
+	}
 	return NewStore(pool), pool
 }
 

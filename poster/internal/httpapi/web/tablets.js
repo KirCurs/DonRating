@@ -3,9 +3,29 @@
 window.PosterTablets = (() => {
   const cards = new Map();
   let devices = [], connected = false, available = false, loaded = false;
-  let timer = null, loading = false, generation = 0, revision = 0;
+  let timer = null, loading = null, generation = 0, revision = 0;
+  let selection = null;
   const activeSection = () => section === 'tablets' && !$('workspace').hidden;
-  function stop() { generation += 1; clearTimeout(timer); }
+  function stop() {
+    generation += 1;
+    clearTimeout(timer);
+    loading?.abort();
+    loading = null;
+    devices = [];
+    cards.clear();
+    connected = available = loaded = false;
+    selection = null;
+    $('assignment').hidden = true;
+    $('section-hint').hidden = false;
+  }
+  function choose(show) {
+    selection = show;
+    $('assignment').hidden = !show;
+    $('section-hint').hidden = !!show;
+    render();
+    (show ? $('assignment') : $('search')).focus();
+  }
+  $('clear-assignment').addEventListener('click', () => choose(null));
   function schedule() {
     clearTimeout(timer);
     if (activeSection()) timer = setTimeout(load, 5000);
@@ -13,9 +33,9 @@ window.PosterTablets = (() => {
   function error(message) { $('load-error').textContent = message; $('load-error').hidden = !message; }
   async function load() {
     if (loading || !activeSection()) return;
-    loading = true;
     const attempt = generation, readRevision = revision;
     const controller = new AbortController();
+    loading = controller;
     const deadline = setTimeout(() => controller.abort(), 9000);
     try {
       const state = await api('/api/admin/tablets', {signal: controller.signal});
@@ -30,8 +50,11 @@ window.PosterTablets = (() => {
       if (failure.status === 401) { showLogin(); return; }
       error(failure.message);
     } finally {
-      clearTimeout(deadline); loading = false;
-      if (activeSection()) { render(); schedule(); }
+      clearTimeout(deadline);
+      if (loading === controller) {
+        loading = null;
+        if (activeSection()) { render(); schedule(); }
+      }
     }
   }
   function cardFor(device) {
@@ -43,22 +66,29 @@ window.PosterTablets = (() => {
     const current = node('p', {className:'tablet-current'});
     const select = node('select', {'aria-label':'Плейлист · ' + (device.name || device.id)});
     const label = node('label', {}, 'Что показывать на планшете', select);
-    const apply = node('button', {className:'primary',type:'button','aria-label':'Сохранить показ · ' + (device.name || device.id)}, 'Сохранить показ');
+    const target = node('strong', {className:'tablet-target'});
+    const apply = node('button', {className:'primary',type:'button'});
     const note = node('p', {className:'tablet-note',role:'status'});
     const article = node('article', {className:'tablet-card'},
       node('div', {className:'tablet-heading'}, title, badge), current,
-      node('div', {className:'tablet-controls'}, label, apply), note, identity);
-    card = {article,title,badge,identity,current,select,apply,note,dirty:false,saving:false,message:'',signature:''};
+      node('div', {className:'tablet-controls'}, label, target, apply), note, identity);
+    card = {article,title,badge,identity,current,label,select,target,apply,note,dirty:false,saving:false,message:'',signature:''};
     select.addEventListener('change', () => {
       card.dirty = select.value !== (devices.find(item => item.id === device.id)?.slideshow_slug || '');
       card.message = ''; render();
     });
-    apply.addEventListener('click', () => assign(device.id));
+    apply.addEventListener('click', () => assign(device.id, card));
     cards.set(device.id, card);
     return card;
   }
   function render() {
     if (!activeSection()) return;
+    const chosen = selection && slideshows.find(show => show.id === selection.id && show.slug === selection.slug);
+    if (selection) {
+      $('assignment-name').textContent = 'Выбран плейлист «' + (chosen || selection).name + '»';
+      $('assignment-hint').textContent = !chosen ? 'Плейлист изменён или удалён. Вернитесь в «Плейлисты» и выберите его заново.'
+        : 'Нажмите «Назначить на этот экран» в карточке нужного планшета.' + (chosen.is_playing ? '' : ' Показ на паузе. Запустите его в разделе «Плейлисты».');
+    }
     const search = $('search').value.trim().toLocaleLowerCase();
     const visible = devices.filter(device => (device.name + ' ' + device.id).toLocaleLowerCase().includes(search));
     $('record-count').textContent = loaded ? `${visible.length} из ${devices.length} · статус обновляется каждые 5 секунд` : 'Подключаемся к планшетам…';
@@ -82,9 +112,14 @@ window.PosterTablets = (() => {
         card.select.replaceChildren(...options); card.select.value = pending; card.signature = signature;
       }
       if (!card.dirty) card.select.value = slug;
-      card.select.disabled = card.saving || !connected || !available;
-      card.apply.disabled = card.saving || !connected || !available || !card.dirty;
-      card.apply.textContent = card.saving ? 'Сохраняем…' : 'Сохранить показ';
+      const assignedHere = chosen && chosen.slug === slug;
+      card.label.hidden = !!selection;
+      card.target.hidden = !chosen || assignedHere;
+      card.target.textContent = chosen ? 'Выбрано для назначения · ' + chosen.name : '';
+      card.select.disabled = !!selection || card.saving || !connected || !available;
+      card.apply.disabled = card.saving || !connected || !available || (selection ? !chosen || assignedHere : !card.dirty);
+      card.apply.textContent = card.saving ? 'Сохраняем…' : assignedHere ? 'Уже назначен' : selection ? 'Назначить на этот экран' : 'Сохранить показ';
+      card.apply.setAttribute('aria-label', card.apply.textContent + ' · ' + card.title.textContent);
       card.note.textContent = card.message || (card.dirty ? 'Изменение ещё не применено.' : online ? 'Изменение показа дождётся завершения открытой формы оценки.' : 'Настройка сохранится и появится на планшете при подключении.');
       children.push(card.article);
     }
@@ -92,26 +127,27 @@ window.PosterTablets = (() => {
     const existing = Array.from($('list').children);
     if (existing.length !== children.length || children.some((child,index) => child !== existing[index])) $('list').replaceChildren(...children);
   }
-  async function assign(id) {
-    const card = cards.get(id);
-    if (!card || card.saving || !card.dirty || !connected || !available) return;
-    const attempt = generation, slug = card.select.value;
+  async function assign(id, card) {
+    if (!activeSection() || card !== cards.get(id) || card.apply.disabled || !card.article.isConnected) return;
+    const attempt = generation, slug = selection ? selection.slug : card.select.value;
     card.saving = true; card.message = ''; render();
     try {
       const result = await send('/api/admin/tablets/' + encodeURIComponent(id) + '/slideshow','PUT',{slug});
-      if (attempt !== generation) return;
+      if (attempt !== generation || card !== cards.get(id)) return;
+      if (result.device_id !== id || result.slideshow_slug !== slug) throw new Error('Сервер не подтвердил назначение. Обновите список экранов.');
       revision += 1;
       const device = devices.find(item => item.id === id);
       if (device) device.slideshow_slug = result.slideshow_slug;
       card.dirty = false;
       card.message = device?.online ? 'Сохранено. Планшет применит плейлист автоматически.' : 'Сохранено. Плейлист появится при подключении планшета.';
-      notify('Плейлист назначен планшету');
+      notify('Показ сохранён для «' + card.title.textContent + '»');
     } catch (failure) {
       if (attempt !== generation) return;
       if (failure.status === 401) showLogin();
       else { card.message = failure.message; notify(failure.message, true); }
-    } finally { card.saving = false; if (activeSection()) render(); }
+    } finally { card.saving = false; if (attempt === generation && activeSection()) render(); }
   }
   window.addEventListener('pagehide', stop);
-  return {load,render,stop};
+  window.addEventListener('pageshow', event => { if (event.persisted && activeSection()) { render(); load(); } });
+  return {choose,load,render,stop};
 })();

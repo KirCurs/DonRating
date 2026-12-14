@@ -8,7 +8,6 @@ import (
 func TestDeviceSlideshowPersistenceIntegration(t *testing.T) {
 	store, pool := integrationStore(t)
 	ctx := context.Background()
-	applyTestMigration(t, pool, "000005_device_slideshows.up.sql")
 	slug, err := store.GetDeviceSlideshow(ctx, "one")
 	if err != nil || slug != "" {
 		t.Fatal(slug, err)

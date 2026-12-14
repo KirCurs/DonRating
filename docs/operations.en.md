@@ -4,7 +4,7 @@
 
 ## Running without Docker
 
-Requirements: Go 1.25.3, PostgreSQL (version 16 was used for the pilot),
+Requirements: Go 1.27.5, PostgreSQL (version 16 was used for the pilot),
 and the `migrate` CLI from golang-migrate. Run commands from the repository root.
 
 Create a dedicated database and set a connection string for your installation.
@@ -52,6 +52,22 @@ First-run commands are in the [README](../README.md#getting-started).
 Compose starts PostgreSQL 16, a migration container, and the Go application.
 The application starts only after the database is healthy and migrations succeed.
 Data is stored in a named volume. PostgreSQL has no published host port.
+The app and migration jobs run as UID 10001 with read-only root filesystems,
+all Linux capabilities dropped and no privilege escalation. PostgreSQL uses
+a separate internal network. Logs rotate at 10 MB with three files per container.
+
+On a **new standalone volume**, `deploy/init-ratingdon.sql` makes `ratingdon`
+the database owner without cluster superuser rights. The bootstrap role
+`postgres` has no password and uses a local socket inside the container.
+Existing volumes retain the original roles and passwords. Check the current
+role before deployment with the following command.
+
+```sh
+docker compose exec -T postgres psql -U ratingdon -d ratingdon -c 'SHOW is_superuser'
+```
+
+If this returns `on`, plan a separate role migration with a verified backup
+and a working administrator login. Keep the existing volume intact.
 
 ```sh
 docker compose ps
@@ -84,7 +100,7 @@ migrate -path migrations -database "$DATABASE_URL" version
 
 The example backup path is overwritten on subsequent runs. Use unique filenames
 and dedicated protected storage for regular backups.
-The current schema version is 4, with `dirty=false`.
+The current schema version is 6, with `dirty=false`.
 
 | Version | Change |
 | --- | --- |
@@ -92,6 +108,8 @@ The current schema version is 4, with `dirty=false`.
 | 2 | `rating_requests` table |
 | 3 | Request statuses, lifetime, constraints, and indexes |
 | 4 | Persistent tablet registry with token digests |
+| 5 | Saved playlist assignment by tablet |
+| 6 | Index for the latest request per tablet, ordered by creation time and ID |
 
 Migration 3 preserves existing ratings. Legacy requests without reliable lifetime
 information are closed: requests with ratings become answered, and the others
@@ -143,6 +161,8 @@ test database and a role allowed to create schemas:
 ```sh
 export TEST_DATABASE_URL='postgres://ratingdon@localhost:5432/ratingdon_test?sslmode=disable'
 go test -race -count=1 ./...
+(cd poster && go test -race -count=1 ./...)
+node --test tests/*.test.cjs
 ```
 
 Without this variable, PostgreSQL storage tests are skipped. Other tests cover
@@ -177,10 +197,17 @@ For reliable unattended operation, configure the tablet OS/browser in kiosk mode
 and prevent screen sleep in device settings. Web fullscreen and wake lock are
 best-effort conveniences and do not replace kiosk configuration.
 
-## Per-device playback upgrade
+## Upgrading the pilot
 
-Apply migration `000005_device_slideshows` before starting the updated binary.
-The table stores assignments for both configured and enrolled tablets. Each
-assignment survives application and database container restarts. Presence still
-uses polling and is separate from the saved assignment. The companion preview
-runner `DonPoster/deploy/rating-migrate.sql` must support schema version 5.
+Both Compose configurations use `migrate/migrate:v4.20.1` with the same
+RatingDon SQL directory. The old preview SQL runner is retired. A clean
+version 5 journal can be upgraded directly using `up`. Migration 6 builds
+an index that blocks writes to `rating_requests` until it completes. Schedule
+a maintenance window and verify version 6 with `dirty=false` before reopening.
+DonPoster keeps its own migration history in its database.
+
+For a host with separate service directories, verify the relative bind mounts
+before upgrading. The combined configuration expects the repository layout
+with `poster/` next to `migrations/`. Preserve existing volume names, backups
+and private environment files. Reload the tablet pages after updating the
+embedded client.

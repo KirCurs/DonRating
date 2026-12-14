@@ -1,0 +1,39 @@
+.admin-page .device-card {
+  display: flex;
+  flex-direction: column;
+}
+.admin-page .device-request {
+  margin-top: auto;
+}
+.admin-page .device-card-top {
+  flex-wrap: wrap;
+}
+.admin-page .device-details {
+  overflow-wrap: anywhere;
+}
+.device-current-show {
+  padding: 10px 12px;
+  border-left: 3px solid var(--line);
+  background: #f0f1e8;
+}
+.device-current-show strong,
+.device-current-show span {
+  display: block;
+}
+.device-current-show span {
+  margin-top: 3px;
+}
+.device-current-show.warning {
+  background: #fbf0df;
+  border-color: #bf813b;
+  color: #784414;
+}
+.device-playback label,
+.device-playback select {
+  min-width: 0;
+  max-width: 100%;
+}
+.admin-page .catalog-controls .catalog-error,
+.admin-page .device-playback .catalog-error {
+  color: var(--error);
+}

@@ -1,7 +1,23 @@
 name: don-go-preview
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restricted: &restricted
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  logging: *logging
+
 services:
   postgres:
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
     image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: preview_bootstrap
@@ -10,9 +26,9 @@ services:
       RATING_DB_PASSWORD: "${RATING_DB_PASSWORD:?Generate deployment.env}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+      - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/10-services.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U preview_bootstrap -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U preview_bootstrap -d postgres"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -21,7 +37,9 @@ services:
     restart: unless-stopped
 
   poster-migrate:
-    image: donposter:preview
+    <<: *restricted
+    image: "${POSTER_IMAGE:-donposter:preview}"
+    pull_policy: never
     entrypoint: ["/usr/local/bin/donposter-migrate"]
     command: []
     environment:
@@ -33,16 +51,18 @@ services:
     restart: "no"
 
   rating-migrate:
-    image: postgres:17.12-alpine
-    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/scripts/rating-migrate.sql"]
+    <<: *restricted
+    image: migrate/migrate:v4.20.1
     environment:
-      PGHOST: postgres
-      PGUSER: ratingdon
-      PGDATABASE: ratingdon
-      PGPASSWORD: "${RATING_DB_PASSWORD}"
+      PGPASSWORD: "${RATING_DB_PASSWORD:?Generate deployment.env}"
     volumes:
       - ../migrations:/migrations:ro
-      - ./deploy/rating-migrate.sql:/scripts/rating-migrate.sql:ro
+    command:
+      - -path
+      - /migrations
+      - -database
+      - "postgres://ratingdon@postgres:5432/ratingdon?sslmode=disable"
+      - up
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,11 +70,13 @@ services:
     restart: "no"
 
   poster:
-    image: donposter:preview
+    <<: *restricted
+    image: "${POSTER_IMAGE:-donposter:preview}"
     build:
       context: .
     environment:
       DATABASE_URL: "postgresql://donposter:${POSTER_DB_PASSWORD}@postgres:5432/donposter?sslmode=disable"
+      ADMIN_COOKIE_SECURE: "${ADMIN_COOKIE_SECURE:-false}"
       ADMIN_PASSWORD: "${POSTER_ADMIN_PASSWORD:?Generate deployment.env}"
       RATINGDON_URL: "http://rating:8080"
       RATINGDON_ADMIN_TOKEN: "${RATING_ADMIN_TOKEN:?Generate deployment.env}"
@@ -62,7 +84,7 @@ services:
     volumes:
       - poster-data:/data
     ports:
-      - "${BIND_IP:-127.0.0.1}:8093:8091"
+      - "${BIND_IP:-127.0.0.1}:${POSTER_PORT:-8093}:8091"
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,7 +101,8 @@ services:
     restart: unless-stopped
 
   rating:
-    image: ratingdon:go-preview
+    <<: *restricted
+    image: "${RATING_IMAGE:-ratingdon:go-preview}"
     build:
       context: ..
     environment:
@@ -92,12 +115,10 @@ services:
       REQUEST_TTL: 30s
       GOMEMLIMIT: 96MiB
     ports:
-      - "${BIND_IP:-127.0.0.1}:8094:8080"
+      - "${BIND_IP:-127.0.0.1}:${RATING_PORT:-8094}:8080"
     depends_on:
       rating-migrate:
         condition: service_completed_successfully
-      poster:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
       interval: 5s

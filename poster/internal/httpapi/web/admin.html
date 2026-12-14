@@ -42,6 +42,10 @@
         </div>
         <div class="heading-row"><div><h1 id="section-title">Плейлисты</h1><p id="section-description">Объедините слайды в последовательность для показа</p></div><button id="create" class="primary">+ Новый плейлист</button></div>
         <p id="section-hint" class="section-hint">Сохранить плейлист недостаточно: запустите его и назначьте экранам. На карточке виден статус показа.</p>
+        <div id="assignment" class="assignment" tabindex="-1" hidden>
+          <div><strong id="assignment-name"></strong><p id="assignment-hint"></p></div>
+          <button type="button" class="secondary" id="clear-assignment">Сбросить выбор</button>
+        </div>
         <div class="list-toolbar"><span id="record-count"></span><label class="search"><span class="sr-only">Поиск по названию</span><input id="search" type="search" placeholder="Найти по названию"></label></div>
         <p id="load-error" class="error" role="alert" hidden></p>
         <div id="list" class="slideshow-list" aria-live="polite"></div>

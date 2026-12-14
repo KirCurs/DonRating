@@ -49,8 +49,6 @@ func (h *Handler) GetRequest(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) TabletState(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("device_id")
-	now := time.Now().UTC()
-	h.runtime.touch(id, now)
 	request, err := h.store.GetActiveRequest(r.Context(), id)
 	if err != nil {
 		storageError(w, err)
@@ -68,6 +66,8 @@ func (h *Handler) TabletState(w http.ResponseWriter, r *http.Request) {
 			playerURL += "?show=" + url.QueryEscape(slug)
 		}
 	}
+	now := time.Now().UTC()
+	h.runtime.touch(id, now)
 	writeJSON(w, 200, map[string]any{"device_id": id, "server_now": now, "request": request, "slideshow_url": playerURL, "slideshow_slug": slug, "slideshow_configured": playerURL != ""})
 }
 func (h *Handler) TabletAck(w http.ResponseWriter, r *http.Request) {
@@ -99,8 +99,6 @@ func (h *Handler) TabletAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, answer)
 }
 func (h *Handler) AdminState(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	devices := make([]map[string]any, 0, len(h.runtime.options.Devices))
 	known, err := h.devices(r.Context())
 	if err != nil {
 		storageError(w, err)
@@ -114,13 +112,23 @@ func (h *Handler) AdminState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	ids := make([]string, len(known))
+	for i, device := range known {
+		ids[i] = device.ID
+	}
+	latest, err := h.store.GetLatestRequests(r.Context(), ids)
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	now := time.Now().UTC()
+	devices := make([]map[string]any, 0, len(known))
 	for _, device := range known {
-		request, err := h.store.GetLatestRequest(r.Context(), device.ID)
-		if err != nil {
-			storageError(w, err)
-			return
-		}
-		devices = append(devices, map[string]any{"id": device.ID, "name": device.Name, "online": h.runtime.online(device.ID, now), "last_seen": h.runtime.lastSeen(device.ID), "request": request, "slideshow_slug": assignments[device.ID]})
+		devices = append(devices, map[string]any{
+			"id": device.ID, "name": device.Name,
+			"online": h.runtime.online(device.ID, now), "last_seen": h.runtime.lastSeen(device.ID),
+			"request": latest[device.ID], "slideshow_slug": assignments[device.ID],
+		})
 	}
 	_, catalogAvailable := h.runtime.options.Slideshow.(slideshowCatalog)
 	writeJSON(w, 200, map[string]any{"devices": devices, "server_now": now, "request_ttl_seconds": int(h.runtime.options.RequestTTL.Seconds()), "slideshow_configured": h.runtime.options.Slideshow != nil, "slideshow_selection_available": h.playback != nil && catalogAvailable})
